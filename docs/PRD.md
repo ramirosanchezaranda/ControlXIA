@@ -1,0 +1,147 @@
+# ControlXIA — PRD y contexto del proyecto
+
+Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
+
+Última actualización: versión **0.18.0** (versionCode 24), octubre de 2026. En curso: batería y gestos con el teléfono bloqueado (0.19.0).
+
+---
+
+## 1. El producto
+
+**ControlXIA** es un asistente de voz para Android, en **español rioplatense (voseo)**. El usuario lo llama **«Beto»** (el nombre se elige en la app). Escucha siempre la palabra de activación sin internet (Vosk) y hace en el teléfono lo que se le pide: mensajes, audios y videos de WhatsApp, llamadas, alarmas, apps, capturas, notas, teles y compus de la casa. La IA (LLM) es opcional y solo responde preguntas o traduce pedidos raros a frases que la app ya sabe hacer: **la app tiene que ser lo más independiente posible del LLM**.
+
+### Usuario y dispositivo
+
+- Usuario único (dueño del repo, `ramirosanchezaranda`), hispanohablante de Argentina.
+- Teléfono: **OPPO Reno 12 F 5G (CPH2637), ColorOS, Android 16 (API 36)**. ColorOS cierra apps a la fuerza y apaga la accesibilidad: hay guías y arreglos específicos (ver `A11yHealth`, `PermissionManager.oemSteps`).
+- Casa: **teles con Android TV / Google TV** y **dos PC con Windows**. Sin electrodomésticos inteligentes.
+- Distribución: **APK arm64 dentro de un .zip**, instalado a mano (no Play Store). Al usuario **no le importa reinstalar** si cambia la firma.
+
+### Preferencias que guían las decisiones
+
+- Respuestas y textos de la app en español rioplatense, cortos y claros.
+- Que todo lo cotidiano ande sin IA ni internet.
+- Gestos: el usuario quiere señas **claras e identificables**; odia que se activen solas. Hoy: índice arriba/abajo para reels, puño para pausa (ver §4.4).
+- Privacidad con el teléfono bloqueado: eligió la opción **huella** (b); también "solo mi voz, con una contraseña".
+- Quiere diagnósticos copiables ("Copiar diagnóstico") para mandar cuando algo falla.
+
+---
+
+## 2. Cómo se trabaja (para el asistente que programa)
+
+- Repo **público** `ramirosanchezaranda/ControlXIA`, rama de trabajo **`claude/voice-control-app-planning-f1uhhu`**. Commit y push siempre a esa rama. **No abrir PRs** salvo que se pida.
+- **Nunca commitear secretos**: `keystore.properties` y `*.jks` están en `.gitignore`. No poner identificadores de modelos en commits ni PRs.
+- Mensajes de commit en español, con el formato "X.Y.Z: resumen" y al final las líneas de atribución que pide el entorno.
+- Entrega de cada versión:
+  1. Subir `versionCode` y `versionName` en `app/build.gradle.kts`.
+  2. `./gradlew testDebugUnitTest lintDebug assembleDebug -Pcontrolxia.abis=arm64-v8a -q` (pruebas + lint sin errores + APK).
+  3. Commit, push.
+  4. Zip del APK (`ControlXIA-X.Y.Z.apk` adentro) en la carpeta de entregas del scratchpad y mandarlo con SendUserFile.
+  5. Responder en español: qué cambió, cómo usarlo, qué no se pudo probar (no hay teléfono en el entorno: todo se prueba con pruebas unitarias y capturas).
+- Entorno de compilación (contenedor):
+  - SDK en `/root/android-sdk` (`local.properties` → `sdk.dir`), JDK 21.
+  - Maven Central a veces da 429: hay un init script en `~/.gradle/init.d/mirror.gradle` que usa `https://maven-central.storage-download.googleapis.com/maven2/`.
+  - Firma debug en `~/.android/debug.keystore` (SHA-256 del certificado actual `e403b419…67453b`). Si el contenedor se reinicia se pierde y cambia la firma: avisar al usuario que hay que desinstalar e instalar.
+  - Capturas de pantallas (Robolectric): `./gradlew testDebugUnitTest -Pscreenshots=true -Probolectric.repo=https://maven-central.storage-download.googleapis.com/maven2/ --tests "com.controlxia.app.ui.ScreenshotTest.<nombre>"` → `app/build/screenshots`. Las pantallas internas se envuelven en `OnBackground` para ver el fondo real.
+  - Bloqueados en el sandbox: alphacephei.com, huggingface.co (el teléfono sí llega) y bajar PowerShell. storage.googleapis.com anda.
+- Estilo de código: Kotlin + Compose; comentarios y nombres en español como el resto; la lógica que decide va **sin Android** y con pruebas (ver `docs/ARCHITECTURE.md`).
+
+---
+
+## 3. Arquitectura (resumen)
+
+Detalle en `docs/ARCHITECTURE.md`. Paquetes en `app/src/main/java/com/controlxia/app/`:
+
+| Paquete | Qué tiene |
+|---|---|
+| `brain/` | Entender y decidir: `TaskPlanner` (varios pasos sin IA), `DirectCommands`, `LocalSkills`, `LlmPlanner`, `MessageEdit` (corregir el mensaje de palabra), `Confirmation` (`PendingAction` con mensaje editable), `PlanRunner`, `CommandProcessor` (orquesta), `ToolRegistry` (herramientas), proveedores de LLM, `LocalNetwork`. |
+| `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
+| `voice/` | Escuchar y hablar: `SpeechGate`, `WakePhraseDetector`, `VoskWakeWordEngine`, `AndroidSpeechToText` (con `ListenOptions`: pistas, "sí" rápido, aviso de listo), `SpeechHints`, `Speaker`, `Feedback`, señas (`HandSigns`, `AirGestures`, `HandMotion`, `FaceSigns`, `HandAnalyzer`), `WaveDetector`, `VoiceId`/`VoicePrint`, ajustes. |
+| `service/` | Segundo plano: `WakeWordService` (escucha y conversación), `HandsWatchService` (cámara de señas y videos), `WaveGestures` (proximidad), `XiaAccessibilityService`, `ListeningPolicy`, receptores. |
+| `iot/` | La casa: `HomeCommands`/`HomeLinks` (sin Android), protocolo de teles Android (`Proto`, `AtvMessages`, `SelfSignedCert`, `AndroidTv`, `ClientIdentity`, `TvDiscovery`), compus (`PcProtocol`, `PcAgent`, `WakeOnLan`), `HomeDevices`, `HomeController`. |
+| `permissions/` | `PermissionManager`, `A11yHealth` (control de apps apagado o trabado). |
+| `ui/` | Compose: Inicio, Explorar, Actividad, Ajustes y pantallas internas (Permisos, Asistente y activación, Voz, Cerebro, Casa, prueba de gestos). |
+| `diagnostics/` | `AgentLog`, `GestureDiagnostics` ("Copiar diagnóstico"). |
+| `pc/` (raíz del repo) | `ControlXIA-PC.ps1`: programita para Windows (ASCII puro, PowerShell 5.1). |
+
+Camino de un pedido: palabra de activación (Vosk, con compuerta de volumen) → reconocedor de Google (`es-AR`) → `CommandProcessor`: confirmación pendiente / corrección → despedida → **casa** (`HomeController`) → `TaskPlanner` (varios pasos) → comandos directos → habilidades locales → LLM (planificador o, si se activa, agente) → acciones → respuesta por voz y en pantalla.
+
+---
+
+## 4. Funciones (estado actual)
+
+### 4.1 Voz
+- Palabra de activación offline (Vosk, modelo chico es 0.42, ~39 MB que se baja desde la app). `SpeechGate` no deja trabajar al reconocedor en silencio.
+- Pedido con el reconocedor de Google; en Android 13+ con **pistas** (`EXTRA_BIASING_STRINGS`: nombre, "IA", apps, contacto y palabras del mensaje pendiente).
+- Esperando un sí/no: un **"sí" claro se toma al instante** (resultado parcial estable 300 ms); un "no" espera 1 s por si sigue ("no, ponele…"). El tono suave suena **cuando el micrófono ya escucha** (`onReadyForSpeech`).
+- Conversación sin repetir el nombre; "pará" frena (Vosk con palabras de frenar mientras habla o trabaja).
+
+### 4.2 Pedidos y confirmaciones
+- `TaskPlanner`: "entrá a Mercado Libre, buscá zapatillas, ordená de menor a mayor, sacá captura de los 4 más baratos y guardalo en una nota", "abrí el chat de Juan, escribile hola y mandalo"… sin IA.
+- Todo lo que manda, compra, borra o llama pide **"sí"** (lo decide el código). Mensajes **corregibles de palabra**: "cambiá guía por IA", "no es X, es Y", "no, ponele…", "agregale…", "sacale…" (`MessageEdit`).
+- Privado con el teléfono bloqueado (leer/mandar/llamar): No / **Huella** / Mi voz (contraseña + voz, `VoiceId`) / Siempre.
+
+### 4.3 WhatsApp
+- Mensajes por número o por nombre (grupos). Audios: grabados (micrófono común) o con la voz del asistente, **M4A comprobado** (antes OGG/Opus llegaba mudo), volumen normalizado, WAV de respaldo, no manda silencio.
+- **Videos con gestos** (0.16): en un chat, ✊ sostenido graba con la cámara de adelante (CameraX VideoCapture junto al análisis), ✊ otra vez termina (máx. 1 min; si la cámara no puede grabar y mirar a la vez, graba 20 s sola), pregunta y lo manda. La escucha del nombre suelta el micrófono mientras graba.
+
+### 4.4 Gestos con la cámara (`HandsWatchService`, `AirGestures`)
+Esquema actual (0.18, elegido por el usuario):
+
+| Seña | Hace |
+|---|---|
+| ☝️ índice arriba (0,5 s) | Reel/Short/TikTok siguiente (deslizamiento "de dedo" por accesibilidad) |
+| 👇 índice abajo | Anterior |
+| 👉 👈 índice al costado | Foto o historia |
+| ✊ puño (~0,6 s) | Pausa o sigue (apps de videos: botón; fuera: solo pausa lo que suena y reanuda lo pausado por gesto) · en un chat de WhatsApp: graba video |
+| 👍 | Me gusta (solo en apps de videos) |
+| ✌️ | Pausa y escucha |
+| 🙌 dos palmas | Pausa y pregunta |
+| Guiño/asentir, negar, 👍/👎 | Sí / no a una pregunta |
+
+Historia y por qué: la palma (deslizar en el aire y "palma quieta = pausa") **se descartó** porque se confundía con la mano que usa el teléfono. El dedo antes contaba dos veces (al soltarlo se veía "abajo"): ahora hay que volver a una mano neutra, hay 1 s entre señas y el sentido contrario se ignora 2 s. Filtros anti-falsos: mano **entera y a 30–50 cm** (`HandSigns.isPresented`), seña **segura** para 👍/✌️ (`isSure`), **no se miran señas mientras se usa el teléfono** (toques/texto/scroll por accesibilidad, +2,5 s). Bloqueado: con música, el dedo cambia de tema o volumen y el puño pausa; sin música la cámara no mira (el desbloqueo facial usa la cámara frontal). La cámara mira con video/música, app de videos o WhatsApp adelante, pregunta pendiente o "Con cualquier app".
+
+### 4.5 Gestos con el sensor de proximidad (`WaveGestures`)
+Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pantalla, 👋👋 escucha, ✋ tapar 1 s pospone la alarma, frena al asistente o pausa el video. Guardas: llamadas, bolsillo, horizontal.
+
+### 4.6 Casa (0.17)
+- Teles Android/Google TV con el protocolo del control remoto de Google (vinculación con código de 6 caracteres, certificado propio, huella de la tele guardada). Prender/apagar según estado, volumen, pausa, apps (Netflix, YouTube, Disney+, Prime, Max, Spotify…).
+- PCs Windows: `pc/ControlXIA-PC.ps1` (tarea al iniciar sesión, código de vinculación, pedidos firmados HMAC con hora y nonce; apagar/reiniciar con "sí", suspender, bloquear, volumen, abrir páginas). Prender con Wake-on-LAN (mejor por cable).
+- Voz: "prendé la tele (del living)", "poné Netflix en la tele", "apagá la compu". Ajustes → Casa.
+
+### 4.7 Salud y diagnóstico
+- `A11yHealth`: detecta control de apps apagado (ColorOS) o trabado; aviso en Inicio, notificación (id 1004) y guía; con `WRITE_SECURE_SETTINGS` por adb se reprende solo.
+- "Copiar diagnóstico" (Ajustes → Asistente y activación): estado de servicios, cámara, sensor y registro de MANOS/SALUDOS/GESTO/ACCESIBILIDAD.
+
+---
+
+## 5. Batería (lo que hay y lo que se investigó)
+
+Hecho: compuerta de volumen antes de Vosk, `ListeningPolicy` (pausa con pantalla apagada y batería baja/ahorro, opcional siempre), cámara solo cuando hace falta y a la menor tasa ≥ 15 fps, análisis espaciado sin manos, animaciones a 20–30 fps, wake locks con tope.
+
+Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no puede usar el DSP de palabra clave (`AlwaysOnHotwordDetector` es solo para el asistente predeterminado con modelos del fabricante), así que el costo es CPU: hay que evitar que el reconocedor trabaje con ruido constante. La cámara gasta más cuanto más cuadros por segundo y tiempo prendida: bajar fps cuando no hay manos. Los sensores "on-change" (proximidad) casi no gastan; los de movimiento conviene registrarlos solo cuando hacen falta. Wake locks: siempre en servicio en primer plano, con nombre fijo y liberados en `finally`.
+
+---
+
+## 6. Pendiente / ideas
+
+- **0.19 (en curso):** batería (compuerta que se cierra con ruido constante, cámara lenta sin manos, medición de uso) y gestos con el teléfono bloqueado.
+- Probar en el teléfono: vinculación de teles, script de Windows (no se pudo correr), gesto del video, nuevas señas con el dedo.
+- Casa: Wake-on-LAN para teles (falta la MAC), Home Assistant si algún día hay aparatos.
+- Voz: voces offline más naturales (Piper/Kokoro vía sherpa-onnx) — VoiceStudio no sirve (app de escritorio AGPL, dictado en vivo solo en inglés).
+- `HandMotion` (deslizar con la palma) quedó sin uso para detectar; su enum `Swipe` se usa para las acciones.
+
+---
+
+## 7. Historial de versiones (resumen)
+
+| Versión | Qué trajo |
+|---|---|
+| 0.11.0 | Menos batería, código ordenado |
+| 0.12.0 / 0.12.1 | Saludar al teléfono (proximidad); privacidad bloqueado; ajustes OPPO |
+| 0.13.0 | Pedidos de varios pasos sin IA; tu voz con contraseña; sí/no con gestos |
+| 0.14.0–0.14.2 | Gestos "de dedo" reales por accesibilidad; diagnóstico; control de apps que avisa; palma (luego descartada) |
+| 0.15.0 | Audios M4A que se escuchan; "sí" al instante; corregir el mensaje de palabra |
+| 0.16.0 / 0.16.1 | Videos en WhatsApp con ✊ y planes B |
+| 0.17.0 / 0.17.1 | Casa: teles Android y PCs Windows; señas que no se activan solas |
+| 0.18.0 | ☝️/👇 para reels, ✊ pausa, sin palma |

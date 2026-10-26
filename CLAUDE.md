@@ -1,0 +1,9 @@
+# ControlXIA
+
+Asistente de voz para Android en español rioplatense. **Leé primero [docs/PRD.md](docs/PRD.md)**: producto, decisiones, preferencias del usuario, cómo se compila y entrega, y qué falta. Arquitectura en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+- Rama de trabajo: `claude/voice-control-app-planning-f1uhhu` (commit y push ahí; sin PRs salvo pedido).
+- Compilar y probar: `./gradlew testDebugUnitTest lintDebug assembleDebug -Pcontrolxia.abis=arm64-v8a -q`
+- Entregar: subir `versionCode`/`versionName`, commit, push, zip del APK arm64 y mandarlo; responder en español.
+- Nunca commitear secretos (`keystore.properties`, `*.jks`) ni identificadores de modelos.
+- Al terminar una versión, actualizar `docs/PRD.md` (estado, historial, pendientes).
