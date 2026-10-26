@@ -38,10 +38,11 @@ object GestureDiagnostics {
             add("Última seña: ${live.seen?.let { "$it hace ${(now - live.seenAt) / 1000} s" } ?: "ninguna"}")
             add("Saludar al teléfono: ${on(settings.waveGestures)} · sensor ${WaveGestures.describe(context)}")
             add("Sensor: ${WaveGestures.events} avisos${if (WaveGestures.lastEventAt > 0) ", el último hace ${(now - WaveGestures.lastEventAt) / 1000} s" else ""}")
+            add(PowerStats.summary(now))
             add("")
             add("Registro (gestos):")
             AgentLog.recent(150)
-                .filter { e -> listOf("MANOS", "SALUDOS", "GESTO", "ACCESIBILIDAD").any { e.text.startsWith(it) } }
+                .filter { e -> listOf("MANOS", "SALUDOS", "GESTO", "ACCESIBILIDAD", "ESCUCHA hay", "ESCUCHA se calmó").any { e.text.startsWith(it) } }
                 .takeLast(40)
                 .forEach { add("- ${ago(it.time)} ${it.text}") }
         }

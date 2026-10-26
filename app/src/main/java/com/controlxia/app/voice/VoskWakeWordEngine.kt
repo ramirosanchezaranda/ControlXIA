@@ -6,6 +6,8 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
+import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.PowerStats
 
 /**
  * Palabra de activación con Vosk, 100 % en el teléfono y sin cuentas.
@@ -116,10 +118,19 @@ class VoskWakeWordEngine(
                 onReady()
 
                 val chunk = ShortArray(WakePhraseDetector.SAMPLE_RATE / 10) // 100 ms
+                var crowded = false
                 while (active) {
                     val n = recorder.read(chunk, 0, chunk.size)
                     if (n < 0) return fail("Se cortó la lectura del micrófono ($n)", true)
                     val index = if (n > 0) detector.detect(chunk, n) else -1
+                    PowerStats.micChunk(detector.feeding, detector.crowded)
+                    if (detector.crowded != crowded) {
+                        crowded = detector.crowded
+                        AgentLog.add(
+                            if (crowded) "ESCUCHA hay sonido de fondo todo el tiempo (tele, música): para ahorrar, solo atiendo voces más fuertes que eso"
+                            else "ESCUCHA se calmó el sonido de fondo: vuelvo a atender cualquier voz",
+                        )
+                    }
                     if (index >= 0) {
                         active = false // suelta el micrófono al salir del bucle
                         if (index == 0) onDetected() else onCommand(stops[index - 1].first)

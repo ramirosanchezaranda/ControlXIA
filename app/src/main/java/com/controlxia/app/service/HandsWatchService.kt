@@ -18,10 +18,14 @@ import android.os.SystemClock
 import android.util.Range
 import android.util.Size
 import android.widget.Toast
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -49,6 +53,7 @@ import com.controlxia.app.actions.VideoMessage
 import com.controlxia.app.actions.WhatsAppUi
 import com.controlxia.app.brain.PendingAction
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.PowerStats
 import com.controlxia.app.permissions.A11yHealth
 import com.controlxia.app.permissions.PermissionManager
 import com.controlxia.app.voice.AirGestures
@@ -79,12 +84,16 @@ import java.util.concurrent.Executors
  *   preguntan "¿Qué necesitás?".
  * - Cuando el asistente pregunta algo: guiño o asentir = sí, negar = no, 👍/👎.
  * - Con el teléfono bloqueado y música sonando: el dedo a los costados cambia
- *   de tema, arriba y abajo el volumen; el puño pausa o sigue.
+ *   de tema, arriba y abajo el volumen; el puño pausa o sigue. Cada seña deja
+ *   la pantalla prendida unos segundos más, para hacer otra.
  *
- * La cámara mira solo con la pantalla prendida y algo reproduciéndose, una app
- * de videos adelante, una pregunta esperando, una prueba, o el ajuste "con
- * cualquier app"; se apaga a los segundos de que no. Todo se analiza en el
- * teléfono: no se guardan ni se mandan imágenes.
+ * La cámara mira solo con la pantalla prendida y algo reproduciéndose (o
+ * recién pausado con un gesto), una app de videos adelante, una pregunta
+ * esperando, una prueba, o el ajuste "con cualquier app"; se apaga a los
+ * segundos de que no. Bloqueado, espera unos segundos al prenderse la pantalla
+ * (la cámara frontal la usa el desbloqueo con la cara). Sin manos a la vista
+ * un rato, mira más despacio (y, si la cámara lo permite, saca menos cuadros).
+ * Todo se analiza en el teléfono: no se guardan ni se mandan imágenes.
  */
 class HandsWatchService : LifecycleService() {
 
@@ -93,6 +102,22 @@ class HandsWatchService : LifecycleService() {
     private var provider: ProcessCameraProvider? = null
     private var useCase: ImageAnalysis? = null
     private var cameraOn = false
+
+    /** La cámara que mira las señas (no la de grabar videos), para cambiarle los cuadros por segundo. */
+    private var boundCamera: Camera? = null
+
+    /** Cuándo se prendió la cámara y cuándo la pantalla (para el desbloqueo con la cara). */
+    @Volatile
+    private var cameraOnAt = 0L
+    private var screenOnAt = 0L
+
+    /** Los cuadros por segundo de la cámara mirando y en reposo (null: no se puede bajar). */
+    private var fastRange: Range<Int>? = null
+    private var slowRange: Range<Int>? = null
+
+    @Volatile
+    private var wantSlow = false
+    private var cameraError: Int? = null
     private var lastFrameAt = 0L
     private var streak = 0
     private var lastTrigger = 0L
@@ -122,9 +147,6 @@ class HandsWatchService : LifecycleService() {
     private var recordingFile: File? = null
     private var recordingStartedAt = 0L
     private var recordingLimitMs = MAX_VIDEO_MS
-
-    /** Cuándo pausó un gesto lo que sonaba (la palma solo hace "sigue" después de eso). */
-    private var pausedByGestureAt = 0L
 
     /** El video grabado esperando 👍 o 👎, cuando la escucha no anda para preguntarlo en voz alta. */
     @Volatile
@@ -222,26 +244,51 @@ class HandsWatchService : LifecycleService() {
     }
     private val foregroundListener: (String) -> Unit = { handler.post { evaluate() } }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = evaluate()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) screenOnAt = SystemClock.elapsedRealtime()
+            evaluate()
+        }
     }
     private val turnOffIfQuiet = Runnable { if (!wanted() && cameraOn) unbindCamera() }
+    private val evaluateLater = Runnable { evaluate() }
+
+    /** Bloqueado, cada seña deja la pantalla prendida un rato más (para hacer otra). */
+    @Suppress("DEPRECATION") // Sigue siendo la forma de dejar la pantalla prendida desde un servicio.
+    private val screenStay: PowerManager.WakeLock? by lazy {
+        power?.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "ControlXIA:hands")
+            ?.apply { setReferenceCounted(false) }
+    }
 
     private fun musicPlaying(): Boolean = runCatching { audio.isMusicActive }.getOrDefault(false)
 
     private fun locked(): Boolean = keyguard?.isKeyguardLocked == true
 
     /**
-     * Hace falta mirar: pantalla prendida y algo reproduciéndose, una app de
-     * videos adelante, una pregunta esperando el "sí", una prueba desde
-     * Ajustes, o el ajuste "con cualquier app". Bloqueado, solo con música (la
-     * cámara frontal también la usa el desbloqueo con la cara).
+     * Hace falta mirar: pantalla prendida y algo reproduciéndose (o recién
+     * pausado con ✊, para poder seguirlo), una app de videos adelante, una
+     * pregunta esperando el "sí", una prueba desde Ajustes, o el ajuste "con
+     * cualquier app". Bloqueado, solo con música (la cámara frontal también la
+     * usa el desbloqueo con la cara).
      */
     private fun wanted(): Boolean {
         if (recording != null || videoCapture != null || localPending != null) return true
         if (paused || !power.isInteractive) return false
-        if (locked()) return musicPlaying() || (confirmOn && ConfirmState.waiting)
-        return always || (confirmOn && ConfirmState.waiting) || musicPlaying() ||
+        val music = musicPlaying() || pausedByGesture()
+        if (locked()) return music || (confirmOn && ConfirmState.waiting)
+        return always || (confirmOn && ConfirmState.waiting) || music ||
             XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO || (videoOn && whatsAppInFront())
+    }
+
+    /** Un gesto pausó lo que sonaba hace poco: la cámara sigue mirando un rato para el ✊ que lo sigue. */
+    private fun pausedByGesture(): Boolean = GesturePause.resumable(SystemClock.elapsedRealtime(), WATCH_AFTER_PAUSE_MS)
+
+    /**
+     * Bloqueado, al prenderse la pantalla se espera unos segundos antes de usar
+     * la cámara frontal: la usa el desbloqueo con la cara. Lo que falta, o 0.
+     */
+    private fun faceUnlockWait(): Long {
+        if (!locked() || recording != null || videoCapture != null) return 0L
+        return (FACE_UNLOCK_GRACE_MS - (SystemClock.elapsedRealtime() - screenOnAt)).coerceAtLeast(0L)
     }
 
     private fun whatsAppInFront(): Boolean = XiaAccessibilityService.foregroundPackage in WhatsAppUi.PACKAGES
@@ -255,9 +302,11 @@ class HandsWatchService : LifecycleService() {
         analyzer == null -> "apagada: falta el modelo de gestos (activá de nuevo «Señas con la cámara»)"
         confirmOn && ConfirmState.waiting -> "mirando: esperando tu sí o no"
         locked() && musicPlaying() -> "mirando: bloqueado con música"
+        locked() && pausedByGesture() -> "mirando: bloqueado, pausaste la música (✊ para seguir)"
         locked() -> "apagada: el teléfono está bloqueado y no suena nada"
         always -> "mirando: con cualquier app"
         musicPlaying() -> "mirando: se está reproduciendo algo"
+        pausedByGesture() -> "mirando: pausaste la música (✊ para seguir)"
         XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO -> "mirando: app de videos adelante"
         videoOn && whatsAppInFront() -> "mirando: WhatsApp adelante (✊ para grabar un video)"
         XiaAccessibilityService.instance == null ->
@@ -269,7 +318,15 @@ class HandsWatchService : LifecycleService() {
         if (cameraOn || !wanted()) publish(reason())
         if (wanted()) {
             handler.removeCallbacks(turnOffIfQuiet)
-            if (!cameraOn) bindCamera()
+            if (cameraOn) return
+            val wait = faceUnlockWait()
+            if (wait > 0) {
+                handler.removeCallbacks(evaluateLater)
+                handler.postDelayed(evaluateLater, wait)
+                publish("esperando unos segundos: la cámara la puede estar usando el desbloqueo con la cara")
+            } else {
+                bindCamera()
+            }
         } else if (cameraOn) {
             // Pantalla apagada o prueba: enseguida; si no, unos segundos (puede ser un corte entre videos).
             handler.removeCallbacks(turnOffIfQuiet)
@@ -286,6 +343,8 @@ class HandsWatchService : LifecycleService() {
             publish(reason())
             return
         }
+        fastRange = fpsRange(cameras, MIN_CAMERA_FPS)
+        slowRange = fastRange?.let { fast -> fpsRange(cameras, SLOW_CAMERA_FPS)?.takeIf { it.upper < fast.upper } }
         val analysis = analysisUseCase(cameras, lowFps = true)
         val ok = runCatching {
             useCase?.let { cameras.unbind(it) }
@@ -293,8 +352,60 @@ class HandsWatchService : LifecycleService() {
         }
         useCase = analysis.takeIf { ok.isSuccess }
         cameraOn = ok.isSuccess
-        AgentLog.add(if (cameraOn) "MANOS cámara prendida (${reason()})" else "MANOS no pude usar la cámara: ${ok.exceptionOrNull()?.message}")
+        boundCamera = ok.getOrNull()
+        wantSlow = false
+        cameraError = null
+        if (cameraOn) {
+            cameraOnAt = SystemClock.elapsedRealtime()
+            PowerStats.camera(true)
+            boundCamera?.let { watchCameraState(it) }
+        }
+        val pace = fastRange?.let { fast -> " a ${fast.upper} cuadros/s" + (slowRange?.let { ", en reposo ${it.upper}" } ?: "") }.orEmpty()
+        AgentLog.add(if (cameraOn) "MANOS cámara prendida$pace (${reason()})" else "MANOS no pude usar la cámara: ${ok.exceptionOrNull()?.message}")
         publish(if (cameraOn) reason() else "no pude usar la cámara: ${ok.exceptionOrNull()?.message}")
+    }
+
+    /** Si otra app o el sistema (el desbloqueo con la cara) le saca la cámara, que quede anotado. */
+    private fun watchCameraState(camera: Camera) {
+        val state = camera.cameraInfo.cameraState
+        state.removeObservers(this)
+        state.observe(this) { cameraState ->
+            val error = cameraState.error
+            if (error?.code == cameraError) return@observe
+            cameraError = error?.code
+            error ?: return@observe
+            AgentLog.add(
+                when (error.code) {
+                    CameraState.ERROR_CAMERA_IN_USE, CameraState.ERROR_MAX_CAMERAS_IN_USE ->
+                        "MANOS la cámara la está usando otra app o el sistema (¿el desbloqueo con la cara?): sigo cuando la suelte"
+                    CameraState.ERROR_CAMERA_DISABLED -> "MANOS la cámara está desactivada en el teléfono"
+                    else -> "MANOS la cámara dio un error (${error.code})"
+                },
+            )
+        }
+    }
+
+    /**
+     * Sin manos a la vista hace rato: que la cámara saque menos cuadros por
+     * segundo (si lo permite); con una mano, los de siempre. Se llama desde el
+     * hilo del análisis y lo aplica el principal.
+     */
+    private fun pace(slow: Boolean) {
+        if (slow == wantSlow) return
+        wantSlow = slow
+        handler.post { applyPace() }
+    }
+
+    @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+    private fun applyPace() {
+        val camera = boundCamera ?: return
+        if (videoCapture != null || slowRange == null) return
+        val range = (if (wantSlow) slowRange else fastRange) ?: return
+        runCatching {
+            Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(
+                CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range).build(),
+            )
+        }.onFailure { AgentLog.add("MANOS no pude cambiar los cuadros por segundo: ${it.message}") }
     }
 
     /**
@@ -314,22 +425,22 @@ class HandsWatchService : LifecycleService() {
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
         if (lowFps) {
-            lowestFpsRange(cameras)?.let { range ->
+            fpsRange(cameras, MIN_CAMERA_FPS)?.let { range ->
                 Camera2Interop.Extender(builder).setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
             }
         }
         return builder.build().also { it.setAnalyzer(analysisExecutor) { image -> analyze(image) } }
     }
 
-    /** El rango de cuadros por segundo más bajo que acepta la cámara frontal (al menos 15). */
+    /** El rango de cuadros por segundo más bajo que acepta la cámara frontal, de al menos [minUpper]. */
     @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
-    private fun lowestFpsRange(cameras: ProcessCameraProvider): Range<Int>? = runCatching {
+    private fun fpsRange(cameras: ProcessCameraProvider, minUpper: Int): Range<Int>? = runCatching {
         val front = cameras.availableCameraInfos.firstOrNull {
             CameraSelector.DEFAULT_FRONT_CAMERA.filter(listOf(it)).isNotEmpty()
         } ?: return@runCatching null
         Camera2CameraInfo.from(front)
             .getCameraCharacteristic(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-            ?.filter { it.upper >= MIN_CAMERA_FPS }
+            ?.filter { it.upper >= minUpper }
             ?.minWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
     }.getOrNull()
 
@@ -337,7 +448,9 @@ class HandsWatchService : LifecycleService() {
         // Solo lo propio: la pantalla de prueba puede estar usando la cámara.
         useCase?.let { runCatching { provider?.unbind(it) } }
         useCase = null
+        boundCamera = null
         cameraOn = false
+        PowerStats.camera(false)
         streak = 0
         air.reset()
         AgentLog.add("MANOS cámara apagada (${reason()})")
@@ -349,10 +462,19 @@ class HandsWatchService : LifecycleService() {
             val now = SystemClock.elapsedRealtime()
             val confirming = confirmOn && ConfirmState.waiting
             // ~10 cuadros por segundo con una mano a la vista (para ver el movimiento) o
-            // esperando un sí o un no; ~3 si hace rato que no hay ninguna.
-            val interval = if (confirming || now - lastHandAt < ACTIVE_WINDOW_MS) ACTIVE_FRAME_MS else IDLE_FRAME_MS
+            // esperando un sí o un no; ~3 si hace un rato que no hay ninguna; 2 si hace mucho
+            // (y la cámara saca menos cuadros, si puede).
+            val sinceHand = now - maxOf(lastHandAt, cameraOnAt)
+            val busy = confirming || recording != null || localPending != null
+            val interval = when {
+                confirming || sinceHand < ACTIVE_WINDOW_MS -> ACTIVE_FRAME_MS
+                busy || sinceHand < DEEP_IDLE_AFTER_MS -> IDLE_FRAME_MS
+                else -> DEEP_IDLE_FRAME_MS
+            }
+            pace(slow = interval == DEEP_IDLE_FRAME_MS)
             if (now - lastFrameAt < interval) return
             lastFrameAt = now
+            PowerStats.frame()
             val engine = analyzer ?: return
             if (confirming) {
                 confirmByGesture(engine.analyze(HandAnalyzer.upright(image), withFace = true), now)
@@ -383,7 +505,13 @@ class HandsWatchService : LifecycleService() {
                 return
             }
             // Usando el teléfono (tocando, escribiendo, deslizando): la mano frente a la cámara es la que lo usa.
-            if (XiaAccessibilityService.userActiveWithin(BUSY_QUIET_MS)) {
+            // Bloqueado solo cuentan los toques: la pantalla de bloqueo se mueve sola.
+            val usingPhone = if (locked()) {
+                XiaAccessibilityService.userTouchedWithin(BUSY_QUIET_MS)
+            } else {
+                XiaAccessibilityService.userActiveWithin(BUSY_QUIET_MS)
+            }
+            if (usingPhone) {
                 air.reset()
                 return
             }
@@ -459,6 +587,7 @@ class HandsWatchService : LifecycleService() {
             }
             AgentLog.add("MANOS deslizar ${swipe.name} (bloqueado: música/volumen)")
             show(shown)
+            keepScreenOn()
             return
         }
         val service = XiaAccessibilityService.instance
@@ -505,28 +634,34 @@ class HandsWatchService : LifecycleService() {
         AgentLog.add("MANOS seña ${sign.name}: $done")
         feedback.vibrate(25)
         show(SIGN_NAMES[sign] ?: sign.name)
+        keepScreenOn()
+    }
+
+    /** Bloqueado, la pantalla se apaga a los pocos segundos: que dure un poco más para la próxima seña. */
+    private fun keepScreenOn() {
+        if (locked()) runCatching { screenStay?.acquire(KEEP_SCREEN_MS) }
     }
 
     /**
      * ✊ pausa o sigue: en una app de videos, como el botón de pausa; fuera de
-     * ellas pausa lo que suena y sigue solo si lo pausó un gesto (no arranca
-     * música sola). null si no hizo nada.
+     * ellas (o bloqueado) pausa lo que suena y sigue solo si lo pausó un gesto
+     * (no arranca música sola). null si no hizo nada.
      */
     private fun playPause(now: Long): String? {
         val device = DeviceControl(this)
         return when {
-            XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO -> {
+            !locked() && XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO -> {
                 device.media(DeviceControl.Media.TOGGLE)
                 "pausa o sigue el video"
             }
             musicPlaying() -> {
                 device.media(DeviceControl.Media.PAUSE)
-                pausedByGestureAt = now
+                GesturePause.paused(now)
                 "pausé lo que sonaba"
             }
-            now - pausedByGestureAt < RESUME_WINDOW_MS -> {
+            GesturePause.resumable(now) -> {
                 device.media(DeviceControl.Media.PLAY)
-                pausedByGestureAt = 0L
+                GesturePause.resumed()
                 "sigue lo que había pausado"
             }
             else -> null.also { AgentLog.add("MANOS ✊ sin video ni música: no hago nada") }
@@ -581,6 +716,7 @@ class HandsWatchService : LifecycleService() {
         }
         recordingLimitMs = if (gestureStop) MAX_VIDEO_MS else BLIND_VIDEO_MS
         useCase = analysis.takeIf { gestureStop }
+        boundCamera = null
         videoCapture = capture
         recordingChat = chat
         val file = File(VideoMessage.dir(this), "video_${System.currentTimeMillis()}.mp4")
@@ -687,6 +823,7 @@ class HandsWatchService : LifecycleService() {
         useCase?.let { analysis -> runCatching { provider?.unbind(analysis) } }
         useCase = null
         cameraOn = false
+        PowerStats.camera(false)
         evaluate()
     }
 
@@ -775,6 +912,9 @@ class HandsWatchService : LifecycleService() {
         runCatching { unregisterReceiver(screenReceiver) }
         useCase?.let { runCatching { provider?.unbind(it) } }
         useCase = null
+        boundCamera = null
+        PowerStats.camera(false)
+        runCatching { if (screenStay?.isHeld == true) screenStay?.release() }
         // Los modelos se cierran en el hilo del análisis, después del último cuadro.
         val closing = analyzer
         analyzer = null
@@ -796,8 +936,12 @@ class HandsWatchService : LifecycleService() {
         /** Después de tocar o escribir en el teléfono, un rato sin mirar señas. */
         private const val BUSY_QUIET_MS = 2_500L
 
-        /** La palma hace "sigue" solo si un gesto pausó en estos minutos. */
-        private const val RESUME_WINDOW_MS = 10 * 60_000L
+        /** Después de pausar con ✊, la cámara sigue mirando este rato (para seguir con otro ✊). */
+        private const val WATCH_AFTER_PAUSE_MS = 45_000L
+
+        /** Bloqueado: lo que se espera al prenderse la pantalla (desbloqueo con la cara), y lo que dura prendida después de una seña. */
+        private const val FACE_UNLOCK_GRACE_MS = 3_000L
+        private const val KEEP_SCREEN_MS = 5_000L
 
         /** Videos con gestos: como mucho un minuto, y el primer segundo y medio no se puede cortar. */
         private const val MAX_VIDEO_MS = 60_000L
@@ -810,7 +954,11 @@ class HandsWatchService : LifecycleService() {
         private const val IDLE_FRAME_MS = 300L
         private const val ACTIVE_FRAME_MS = 100L
         private const val ACTIVE_WINDOW_MS = 4_000L
+        /** Sin manos este rato: reposo profundo (2 cuadros analizados por segundo y la cámara más lenta). */
+        private const val DEEP_IDLE_AFTER_MS = 20_000L
+        private const val DEEP_IDLE_FRAME_MS = 500L
         private const val MIN_CAMERA_FPS = 15
+        private const val SLOW_CAMERA_FPS = 5
         private const val CAMERA_OFF_AFTER_MS = 8_000L
         private const val FRAMES_NEEDED = 4
         private const val COOLDOWN_MS = 8_000L

@@ -55,12 +55,13 @@ Los pasos 1 a 3 no usan internet; solo lo que no entienden va al modelo, y el mo
 
 | Qué | Cómo ahorra |
 |---|---|
-| `SpeechGate` | El reconocedor de la palabra de activación no trabaja en silencio: una compuerta de volumen, que aprende el ruido de fondo, lo despierta solo cuando hay sonido (con 1 s de audio previo para no perder el comienzo). |
+| `SpeechGate` | El reconocedor de la palabra de activación no trabaja en silencio: una compuerta de volumen, que aprende el ruido de fondo, lo despierta solo cuando hay sonido (con 1 s de audio previo para no perder el comienzo). Con sonido casi todo el tiempo (tele, música) pide además superar el promedio reciente, para no trabajar sin parar. |
 | `ListeningPolicy` | Con la pantalla apagada y sin cargar, pausa la escucha si la batería está baja (≤ 15 %) o en modo ahorro, o siempre si el usuario lo elige. Con la pantalla prendida o cargando, escucha siempre. |
-| `HandsWatchService` | La cámara solo se prende con la pantalla prendida y video o música sonando; usa la menor cantidad de cuadros por segundo que permita la cámara y analiza más espaciado cuando no hay una mano a la vista. |
+| `HandsWatchService` | La cámara solo se prende con la pantalla prendida y video o música sonando; usa la menor cantidad de cuadros por segundo que permita la cámara (≥ 15) y analiza más espaciado cuando no hay una mano a la vista (3 por segundo; tras 20 s, 2 y la cámara a ≥ 5 cuadros por segundo si lo permite, con `Camera2CameraControl`). |
 | Animaciones | La esfera y el fondo se redibujan a 20–30 cuadros por segundo (no a 60/120), se detienen cuando no se ven y quedan quietas con el ahorro de batería o las animaciones del sistema apagadas. |
 | Saludos | El sensor de proximidad gasta muy poco; igual se suelta con la pantalla apagada y la batería baja o en ahorro. |
-| Wake locks | Solo con tope de tiempo y mientras dura un pedido. |
+| Wake locks | Solo con tope de tiempo y mientras dura un pedido (o 5 s de pantalla después de una seña con el teléfono bloqueado). |
+| `PowerStats` | Mide cuánto trabajó el reconocedor (de todo el rato con el micrófono abierto) y cuánto estuvo prendida la cámara; sale en "Copiar diagnóstico". |
 
 ## Pruebas
 

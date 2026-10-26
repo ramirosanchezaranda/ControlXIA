@@ -2,7 +2,7 @@
 
 Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
 
-Última actualización: versión **0.18.0** (versionCode 24), octubre de 2026. En curso: batería y gestos con el teléfono bloqueado (0.19.0).
+Última actualización: versión **0.19.0** (versionCode 25), octubre de 2026.
 
 ---
 
@@ -57,11 +57,11 @@ Detalle en `docs/ARCHITECTURE.md`. Paquetes en `app/src/main/java/com/controlxia
 | `brain/` | Entender y decidir: `TaskPlanner` (varios pasos sin IA), `DirectCommands`, `LocalSkills`, `LlmPlanner`, `MessageEdit` (corregir el mensaje de palabra), `Confirmation` (`PendingAction` con mensaje editable), `PlanRunner`, `CommandProcessor` (orquesta), `ToolRegistry` (herramientas), proveedores de LLM, `LocalNetwork`. |
 | `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
 | `voice/` | Escuchar y hablar: `SpeechGate`, `WakePhraseDetector`, `VoskWakeWordEngine`, `AndroidSpeechToText` (con `ListenOptions`: pistas, "sí" rápido, aviso de listo), `SpeechHints`, `Speaker`, `Feedback`, señas (`HandSigns`, `AirGestures`, `HandMotion`, `FaceSigns`, `HandAnalyzer`), `WaveDetector`, `VoiceId`/`VoicePrint`, ajustes. |
-| `service/` | Segundo plano: `WakeWordService` (escucha y conversación), `HandsWatchService` (cámara de señas y videos), `WaveGestures` (proximidad), `XiaAccessibilityService`, `ListeningPolicy`, receptores. |
+| `service/` | Segundo plano: `WakeWordService` (escucha y conversación), `HandsWatchService` (cámara de señas y videos), `WaveGestures` (proximidad), `GesturePause` (lo pausado por un gesto, compartido), `XiaAccessibilityService`, `ListeningPolicy`, receptores. |
 | `iot/` | La casa: `HomeCommands`/`HomeLinks` (sin Android), protocolo de teles Android (`Proto`, `AtvMessages`, `SelfSignedCert`, `AndroidTv`, `ClientIdentity`, `TvDiscovery`), compus (`PcProtocol`, `PcAgent`, `WakeOnLan`), `HomeDevices`, `HomeController`. |
 | `permissions/` | `PermissionManager`, `A11yHealth` (control de apps apagado o trabado). |
 | `ui/` | Compose: Inicio, Explorar, Actividad, Ajustes y pantallas internas (Permisos, Asistente y activación, Voz, Cerebro, Casa, prueba de gestos). |
-| `diagnostics/` | `AgentLog`, `GestureDiagnostics` ("Copiar diagnóstico"). |
+| `diagnostics/` | `AgentLog`, `GestureDiagnostics` ("Copiar diagnóstico"), `PowerStats` (cuánto trabajaron el reconocedor y la cámara). |
 | `pc/` (raíz del repo) | `ControlXIA-PC.ps1`: programita para Windows (ASCII puro, PowerShell 5.1). |
 
 Camino de un pedido: palabra de activación (Vosk, con compuerta de volumen) → reconocedor de Google (`es-AR`) → `CommandProcessor`: confirmación pendiente / corrección → despedida → **casa** (`HomeController`) → `TaskPlanner` (varios pasos) → comandos directos → habilidades locales → LLM (planificador o, si se activa, agente) → acciones → respuesta por voz y en pantalla.
@@ -71,7 +71,7 @@ Camino de un pedido: palabra de activación (Vosk, con compuerta de volumen) →
 ## 4. Funciones (estado actual)
 
 ### 4.1 Voz
-- Palabra de activación offline (Vosk, modelo chico es 0.42, ~39 MB que se baja desde la app). `SpeechGate` no deja trabajar al reconocedor en silencio.
+- Palabra de activación offline (Vosk, modelo chico es 0.42, ~39 MB que se baja desde la app). `SpeechGate` no deja trabajar al reconocedor en silencio, y con sonido de fondo constante (tele, música; ~20 s) pide superar 1,6× el promedio reciente.
 - Pedido con el reconocedor de Google; en Android 13+ con **pistas** (`EXTRA_BIASING_STRINGS`: nombre, "IA", apps, contacto y palabras del mensaje pendiente).
 - Esperando un sí/no: un **"sí" claro se toma al instante** (resultado parcial estable 300 ms); un "no" espera 1 s por si sigue ("no, ponele…"). El tono suave suena **cuando el micrófono ya escucha** (`onReadyForSpeech`).
 - Conversación sin repetir el nombre; "pará" frena (Vosk con palabras de frenar mientras habla o trabaja).
@@ -99,10 +99,10 @@ Esquema actual (0.18, elegido por el usuario):
 | 🙌 dos palmas | Pausa y pregunta |
 | Guiño/asentir, negar, 👍/👎 | Sí / no a una pregunta |
 
-Historia y por qué: la palma (deslizar en el aire y "palma quieta = pausa") **se descartó** porque se confundía con la mano que usa el teléfono. El dedo antes contaba dos veces (al soltarlo se veía "abajo"): ahora hay que volver a una mano neutra, hay 1 s entre señas y el sentido contrario se ignora 2 s. Filtros anti-falsos: mano **entera y a 30–50 cm** (`HandSigns.isPresented`), seña **segura** para 👍/✌️ (`isSure`), **no se miran señas mientras se usa el teléfono** (toques/texto/scroll por accesibilidad, +2,5 s). Bloqueado: con música, el dedo cambia de tema o volumen y el puño pausa; sin música la cámara no mira (el desbloqueo facial usa la cámara frontal). La cámara mira con video/música, app de videos o WhatsApp adelante, pregunta pendiente o "Con cualquier app".
+Historia y por qué: la palma (deslizar en el aire y "palma quieta = pausa") **se descartó** porque se confundía con la mano que usa el teléfono. El dedo antes contaba dos veces (al soltarlo se veía "abajo"): ahora hay que volver a una mano neutra, hay 1 s entre señas y el sentido contrario se ignora 2 s. Filtros anti-falsos: mano **entera y a 30–50 cm** (`HandSigns.isPresented`), seña **segura** para 👍/✌️ (`isSure`), **no se miran señas mientras se usa el teléfono** (toques/texto/scroll por accesibilidad, +2,5 s). Bloqueado: con música, el dedo cambia de tema o volumen y el puño pausa; sin música la cámara no mira (el desbloqueo facial usa la cámara frontal). Desde 0.19: tras pausar con ✊ la cámara mira 45 s más (para seguir), cada seña bloqueado deja la pantalla 5 s más, la cámara espera 3 s al prenderse la pantalla bloqueada (desbloqueo facial), y bloqueado solo los toques cuentan como "usando el teléfono". Sin manos 20 s: reposo profundo (2 análisis/s y cámara a ≥ 5 fps si la cámara lo permite). La cámara mira con video/música, app de videos o WhatsApp adelante, pregunta pendiente o "Con cualquier app".
 
 ### 4.5 Gestos con el sensor de proximidad (`WaveGestures`)
-Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pantalla, 👋👋 escucha, ✋ tapar 1 s pospone la alarma, frena al asistente o pausa el video. Guardas: llamadas, bolsillo, horizontal.
+Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pantalla, 👋👋 escucha, ✋ tapar 1 s pospone la alarma, frena al asistente o pausa el video. **✋↑ tapar y soltar** (1–2,5 s tapado, antes ≥ 2 s destapado; solo bloqueado o pantalla apagada; si el "tapar" no hizo otra cosa): pausa la música o sigue lo pausado por un gesto (`GesturePause`, ventana 10 min, compartido con el ✊ de la cámara). Guardas: llamadas, bolsillo (hay que soltar), horizontal.
 
 ### 4.6 Casa (0.17)
 - Teles Android/Google TV con el protocolo del control remoto de Google (vinculación con código de 6 caracteres, certificado propio, huella de la tele guardada). Prender/apagar según estado, volumen, pausa, apps (Netflix, YouTube, Disney+, Prime, Max, Spotify…).
@@ -111,13 +111,13 @@ Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pa
 
 ### 4.7 Salud y diagnóstico
 - `A11yHealth`: detecta control de apps apagado (ColorOS) o trabado; aviso en Inicio, notificación (id 1004) y guía; con `WRITE_SECURE_SETTINGS` por adb se reprende solo.
-- "Copiar diagnóstico" (Ajustes → Asistente y activación): estado de servicios, cámara, sensor y registro de MANOS/SALUDOS/GESTO/ACCESIBILIDAD.
+- "Copiar diagnóstico" (Ajustes → Asistente y activación): estado de servicios, cámara, sensor, consumo (`PowerStats`: % del tiempo que trabajó el reconocedor, con ruido de fondo, minutos de cámara y cuadros) y registro de MANOS/SALUDOS/GESTO/ACCESIBILIDAD y ESCUCHA (ruido de fondo).
 
 ---
 
 ## 5. Batería (lo que hay y lo que se investigó)
 
-Hecho: compuerta de volumen antes de Vosk, `ListeningPolicy` (pausa con pantalla apagada y batería baja/ahorro, opcional siempre), cámara solo cuando hace falta y a la menor tasa ≥ 15 fps, análisis espaciado sin manos, animaciones a 20–30 fps, wake locks con tope.
+Hecho: compuerta de volumen antes de Vosk (0.19: modo "lleno" con tele/música), `ListeningPolicy` (pausa con pantalla apagada y batería baja/ahorro, opcional siempre), cámara solo cuando hace falta y a la menor tasa ≥ 15 fps, análisis espaciado sin manos (0.19: reposo profundo a 2/s y cámara a ≥ 5 fps), animaciones a 20–30 fps, wake locks con tope, medición en el diagnóstico (`PowerStats`).
 
 Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no puede usar el DSP de palabra clave (`AlwaysOnHotwordDetector` es solo para el asistente predeterminado con modelos del fabricante), así que el costo es CPU: hay que evitar que el reconocedor trabaje con ruido constante. La cámara gasta más cuanto más cuadros por segundo y tiempo prendida: bajar fps cuando no hay manos. Los sensores "on-change" (proximidad) casi no gastan; los de movimiento conviene registrarlos solo cuando hacen falta. Wake locks: siempre en servicio en primer plano, con nombre fijo y liberados en `finally`.
 
@@ -125,7 +125,8 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 
 ## 6. Pendiente / ideas
 
-- **0.19 (en curso):** batería (compuerta que se cierra con ruido constante, cámara lenta sin manos, medición de uso) y gestos con el teléfono bloqueado.
+- Ver en un diagnóstico real de la 0.19: si la cámara frontal del OPPO acepta < 15 fps (línea "cámara prendida a N cuadros/s, en reposo M"), cuánto trabaja el reconocedor con la tele, y si ✋↑ se dispara solo en el bolsillo.
+- Ideas de batería no hechas: horario nocturno sin escuchar (opcional), girar el teléfono boca abajo para pausar/posponer (acelerómetro solo mientras suena algo).
 - Probar en el teléfono: vinculación de teles, script de Windows (no se pudo correr), gesto del video, nuevas señas con el dedo.
 - Casa: Wake-on-LAN para teles (falta la MAC), Home Assistant si algún día hay aparatos.
 - Voz: voces offline más naturales (Piper/Kokoro vía sherpa-onnx) — VoiceStudio no sirve (app de escritorio AGPL, dictado en vivo solo en inglés).
@@ -145,3 +146,4 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 | 0.16.0 / 0.16.1 | Videos en WhatsApp con ✊ y planes B |
 | 0.17.0 / 0.17.1 | Casa: teles Android y PCs Windows; señas que no se activan solas |
 | 0.18.0 | ☝️/👇 para reels, ✊ pausa, sin palma |
+| 0.19.0 | Batería (compuerta con tele/música, cámara en reposo profundo, consumo en el diagnóstico); bloqueado: ✋↑ tapar y soltar para la música, ✊ que sigue lo pausado, pantalla que dura entre señas, espera al desbloqueo facial |

@@ -168,8 +168,10 @@ Pasando la mano por encima de la pantalla, a unos centímetros y sin tocarla. Us
 | 👋 Un saludo con la pantalla apagada | Prende la pantalla (queda la pantalla de bloqueo; con desbloqueo facial, el teléfono puede desbloquearse solo) |
 | 👋👋 Dos saludos seguidos | Te escucha, como si dijeras el nombre (con la pantalla apagada, también la prende) |
 | ✋ Tapar un segundo | Si suena una alarma, la pospone; si el asistente está hablando o trabajando, lo frena; si estás mirando un video, lo pausa |
+| ✋↑ Tapar uno o dos segundos y soltar (bloqueado o con la pantalla apagada) | Pausa la música; si la había pausado un gesto (en los últimos 10 min), la sigue. Desde la 0.19.0 |
 
 - **Un saludo** es que el sensor quede tapado un instante (hasta 0,8 s) y se destape. Para que el bolsillo o el teléfono boca abajo no cuenten, antes tiene que haber estado destapado al menos 0,6 s. Si igual la prende y enseguida queda tapada (estaba en el bolsillo), la vuelve a apagar.
+- **Tapar y soltar** cuenta al soltar (entre 1 y 2,5 s tapado), así que anda aunque el teléfono esté dormido, en la mesa o en la mano, y **no en el bolsillo** (ahí no se suelta). Además pide que antes haya estado destapado al menos 2 s: la tela del bolsillo destapa solo de a ratitos. Si el "tapar" ya hizo algo (posponer la alarma, frenar al asistente), al soltar no hace nada más. Desbloqueado y con la pantalla prendida no lo hace (están las señas con la cámara y la mano que usa el teléfono tapa el sensor sin querer). Lo pausado con ✋↑ se puede seguir con ✊ frente a la cámara y al revés.
 - Durante una llamada no hace nada: ahí el sensor es para la oreja.
 - Necesita la escucha de ControlXIA encendida. Con la pantalla apagada y la batería baja o en ahorro (si está activado "Pausar con batería baja"), se pausa igual que la escucha.
 - En los ajustes hay un **probador**: mientras están abiertos, dice en vivo si el sensor ve tu mano y si contó un saludo.
@@ -183,7 +185,16 @@ Ajustar → Gestos con las manos → **Señas con la cámara**. Mientras mirás 
 
 **Videos en WhatsApp con un gesto (desde la 0.16.0).** Con un chat de WhatsApp abierto, el **puño ✊ sostenido** casi un segundo empieza a grabar un video con la cámara de adelante (la misma que mira las señas, así que se puede terminar con otro gesto). Para terminar: bajá la mano y hacé ✊ otra vez (como mucho dura un minuto). Después pregunta "¿Le mando a «Rodri» el video de 12 segundos?" y lo contestás con la voz, 👍 o un guiño; con el "sí" lo pasa a ese chat y toca enviar. Mientras graba, la escucha del nombre se pausa para que el micrófono sea del video. Si la escucha está apagada, alcanza con 👍 (o 👎 para descartarlo). Se apaga en Ajustar → Gestos → "Videos en WhatsApp con un gesto".
 
-Con el teléfono **bloqueado y música sonando**, el índice a los costados cambia de tema, arriba/abajo sube o baja el volumen y el puño pausa o sigue. Bloqueado y sin música la cámara no mira: el desbloqueo con la cara también usa la cámara frontal.
+Con el teléfono **bloqueado y música sonando**, el índice a los costados cambia de tema, arriba/abajo sube o baja el volumen y el puño pausa o sigue. Desde la 0.19.0:
+
+- Después de pausar con ✊ la cámara **sigue mirando 45 s**, así otro ✊ la sigue (antes se apagaba enseguida porque ya no sonaba nada). Pasado ese rato, con la pantalla apagada, sirve **tapar y soltar** el sensor.
+- Cada seña **deja la pantalla prendida unos segundos más**, para hacer otra (cambiar dos temas seguidos, subir el volumen varias veces).
+- Al prenderse la pantalla bloqueada, la cámara **espera 3 s**: el desbloqueo con la cara usa la cámara frontal. Si igual se la saca el sistema, queda anotado en el diagnóstico.
+- Bloqueado solo cuentan como "estás usando el teléfono" los toques (el PIN, una notificación): la pantalla de bloqueo cambia textos y se desplaza sola y eso no tiene que frenar las señas.
+
+Bloqueado y sin música la cámara no mira: el desbloqueo con la cara también usa la cámara frontal.
+
+**Batería**: sin manos a la vista la cámara analiza 3 cuadros por segundo; después de 20 s sin manos, 2, y le pide a la cámara que saque menos cuadros (si la cámara del teléfono lo permite; el diagnóstico dice cuántos usa). Apenas aparece una mano vuelve a 10.
 
 **Probar con la cámara** abre la cámara como un espejo y muestra dónde ve tu mano (círculo verde cuando la mano cuenta: entera y a buena distancia), qué seña entiende y cada deslizamiento. **Copiar diagnóstico** copia un resumen (qué está activado, si el control de apps está conectado, el sensor, lo último que pasó) para pegarlo en un chat.
 

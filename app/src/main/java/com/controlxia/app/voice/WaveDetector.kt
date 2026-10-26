@@ -11,6 +11,11 @@ package com.controlxia.app.voice
  * - **Tapar**: dejar la mano encima [coverMs]. Lo avisa [checkCover], que hay
  *   que llamar a ese tiempo de haberse tapado (el sensor no avisa mientras
  *   sigue tapado).
+ * - **Tapar y soltar**: dejar la mano encima entre [coverMs] y [maxHoldMs] y
+ *   sacarla. Lo avisa el sensor mismo al destaparse, así que anda aunque el
+ *   teléfono esté dormido; y como hay que soltar, meterlo en el bolsillo o
+ *   dejarlo boca abajo no cuenta. Pide que antes haya estado destapado un buen
+ *   rato ([minFarBeforeHoldMs]): la tela del bolsillo destapa solo de a ratitos.
  *
  * Para no confundirse con el bolsillo o con el teléfono boca abajo, solo
  * cuenta si antes de taparse estuvo destapado al menos [minFarBeforeMs] (o si
@@ -22,6 +27,8 @@ class WaveDetector(
     private val minFarBeforeMs: Long = 600,
     private val sequenceGapMs: Long = 1_500,
     val coverMs: Long = 1_000,
+    private val maxHoldMs: Long = 2_500,
+    private val minFarBeforeHoldMs: Long = 2_000,
 ) {
     sealed interface Event {
         /** Un saludo; [count] es cuántos seguidos van (1, 2…). */
@@ -29,11 +36,15 @@ class WaveDetector(
 
         /** La mano quedó encima [coverMs]. */
         data object Cover : Event
+
+        /** La mano quedó encima entre [coverMs] y [maxHoldMs] y se sacó. */
+        data object Hold : Event
     }
 
     private var near: Boolean? = null
     private var changedAt = 0L
     private var armed = false
+    private var holdArmed = false
     private var coverFired = false
     private var waves = 0
     private var lastWaveAt = Long.MIN_VALUE / 2
@@ -57,12 +68,19 @@ class WaveDetector(
         if (near) {
             val inSeries = waves > 0 && now - lastWaveAt <= sequenceGapMs
             armed = held >= minFarBeforeMs || inSeries
+            holdArmed = held >= minFarBeforeHoldMs
             coverFired = false
             return null
         }
         // Se destapó.
         val wasArmed = armed
         armed = false
+        if (holdArmed && held in coverMs..maxHoldMs) {
+            holdArmed = false
+            waves = 0
+            return Event.Hold
+        }
+        holdArmed = false
         if (!wasArmed || coverFired || held !in minNearMs..maxNearMs) {
             waves = 0
             return null
@@ -89,6 +107,7 @@ class WaveDetector(
     fun reset() {
         near = null
         armed = false
+        holdArmed = false
         coverFired = false
         waves = 0
     }

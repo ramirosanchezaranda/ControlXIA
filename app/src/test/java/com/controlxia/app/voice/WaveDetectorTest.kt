@@ -59,8 +59,12 @@ class WaveDetectorTest {
 
     @Test
     fun slowPassIsNotAWave() {
+        // Algo menos de un segundo: ni saludo ni tapar y soltar.
         val d = WaveDetector()
-        assertEquals(emptyList<Pair<Long, Event>>(), run(d, listOf(far(0), near(2_000), far(3_500))))
+        assertEquals(emptyList<Pair<Long, Event>>(), run(d, listOf(far(0), near(2_000), far(2_900))))
+        // Un segundo y medio encima ya es tapar y soltar, no un saludo.
+        val held = WaveDetector()
+        assertEquals(listOf(3_500L to Event.Hold), run(held, listOf(far(0), near(2_000), far(3_500))))
     }
 
     @Test
@@ -76,8 +80,36 @@ class WaveDetectorTest {
         assertNull("todavía no", d.checkCover(2_500))
         assertEquals(Event.Cover, d.checkCover(3_000))
         assertNull("una sola vez", d.checkCover(3_100))
-        // Al destaparse no cuenta como saludo.
-        assertNull(d.feed(false, 3_400))
+        // Al destaparse no cuenta como saludo: es "tapar y soltar".
+        assertEquals(Event.Hold, d.feed(false, 3_400))
+    }
+
+    @Test
+    fun holdAndRelease() {
+        val d = WaveDetector()
+        assertEquals(listOf(4_500L to Event.Hold), run(d, listOf(far(0), near(3_000), far(4_500))))
+    }
+
+    @Test
+    fun holdingTooLongIsNotAHold() {
+        // Boca abajo un rato, o en el bolsillo y de vuelta afuera.
+        val d = WaveDetector()
+        assertEquals(emptyList<Pair<Long, Event>>(), run(d, listOf(far(0), near(3_000), far(8_000))))
+    }
+
+    @Test
+    fun holdNeedsTheSensorUncoveredForAWhileBefore() {
+        // En el bolsillo la tela destapa un momento y vuelve a tapar: no cuenta.
+        val d = WaveDetector()
+        val events = run(d, listOf(near(0), far(10_000), near(10_800), far(12_300), near(12_900), far(14_200)))
+        assertEquals(emptyList<Pair<Long, Event>>(), events)
+    }
+
+    @Test
+    fun aWaveAndLaterAHold() {
+        val d = WaveDetector()
+        val events = run(d, listOf(far(0), near(3_000), far(3_200), near(6_000), far(7_500)))
+        assertEquals(listOf(3_200L to Event.Wave(1), 7_500L to Event.Hold), events)
     }
 
     @Test

@@ -705,6 +705,7 @@ private fun WaveTester() {
                 when (val result = detector.feed(near, SystemClock.elapsedRealtime())) {
                     is WaveDetector.Event.Wave ->
                         seen = if (result.count >= 2) "👋👋 ¡Dos saludos! Ahí te escucharía." else "👋 ¡Saludo! Con la pantalla apagada, la prendería."
+                    WaveDetector.Event.Hold -> seen = "✋↑ ¡Tapar y soltar! Bloqueado, pausaría o seguiría la música."
                     else -> if (near) seen = "✋ Veo tu mano…"
                 }
             }
@@ -735,6 +736,7 @@ private val WAVE_LEGEND = listOf(
     "👋" to "Un saludo con la pantalla apagada: la prende",
     "👋👋" to "Dos saludos seguidos: te escucho, sin decir mi nombre",
     "✋" to "Tapar un segundo: posponer la alarma, frenarme mientras hablo, o pausar el video que mirás",
+    "✋↑" to "Bloqueado o con la pantalla apagada, tapar uno o dos segundos y soltar: pausa la música, y la sigue si la pausaste así",
 )
 
 /** Contestar cuando pregunto algo. */
@@ -757,6 +759,7 @@ private val HAND_LEGEND = listOf(
     "✊" to "Puño cerrado: pausa o sigue el video",
     "👍" to "Pulgar arriba: me gusta",
     "✌️" to "V: pausa y te escucho, sin decir mi nombre",
+    "🔒" to "Bloqueado con música: 👉👈 cambia de tema, ☝️👇 el volumen, ✊ pausa o sigue",
     "🙌" to "Las dos manos arriba: pausa y te pregunto qué necesitás",
 )
 

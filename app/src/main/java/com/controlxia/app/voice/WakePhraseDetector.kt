@@ -72,7 +72,11 @@ class WakePhraseDetector(
     private val gate = SpeechGate()
 
     /** Si el reconocedor está recibiendo audio ahora (la compuerta está abierta). */
-    private var feeding = false
+    var feeding = false
+        private set
+
+    /** Si hay ruido de fondo constante (tele, música) y la compuerta pide voz más fuerte. */
+    val crowded: Boolean get() = gate.crowded
 
     /** Muestras que recibió el reconocedor desde que se creó. */
     private var fed = 0L

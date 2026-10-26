@@ -52,6 +52,47 @@ class SpeechGateTest {
         assertFalse(gate.feed(chunk(2.0, tone = 30.0)))
     }
 
+    /** La tele de fondo: medio segundo de voz y unas décimas de pausa, una y otra vez. */
+    private fun tv(seconds: Int): List<ShortArray> = List(seconds * 10) { i ->
+        if (i % 9 < 6) chunk(100.0, tone = 1500.0, start = i * CHUNK) else chunk(100.0)
+    }
+
+    @Test
+    fun aTvInTheBackgroundStopsKeepingItOpen() {
+        val gate = SpeechGate()
+        repeat(30) { gate.feed(chunk(100.0)) }
+        val opened = tv(60).map { gate.feed(it) }
+        assertTrue("al principio la tele la abre", opened.take(100).count { it } > 80)
+        assertTrue("después se da cuenta de que es ruido de fondo", gate.crowded)
+        assertTrue("y casi no la abre", opened.takeLast(200).count { it } < 20)
+    }
+
+    @Test
+    fun aVoiceLouderThanTheTvStillOpensIt() {
+        val gate = SpeechGate()
+        tv(60).forEach { gate.feed(it) }
+        assertTrue(gate.feed(chunk(100.0, tone = 4000.0)))
+    }
+
+    @Test
+    fun whenTheTvGoesQuietItIsNormalAgain() {
+        val gate = SpeechGate()
+        tv(60).forEach { gate.feed(it) }
+        repeat(30) { gate.feed(chunk(20.0)) }
+        assertTrue("voz normal a los 3 s de calma", gate.feed(chunk(20.0, tone = 1500.0)))
+        repeat(300) { gate.feed(chunk(20.0)) }
+        assertFalse("ya se olvidó de la tele", gate.crowded)
+    }
+
+    @Test
+    fun aShortChatIsNotBackgroundNoise() {
+        // Unos segundos hablando (un pedido largo) no la ponen exigente.
+        val gate = SpeechGate()
+        repeat(30) { gate.feed(chunk(20.0)) }
+        repeat(80) { i -> gate.feed(if (i % 9 < 6) chunk(20.0, tone = 1500.0, start = i * CHUNK) else chunk(20.0)) }
+        assertFalse(gate.crowded)
+    }
+
     private companion object {
         const val CHUNK = 1_600
     }

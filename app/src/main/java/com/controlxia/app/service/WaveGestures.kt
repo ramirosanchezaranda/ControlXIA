@@ -1,6 +1,7 @@
 package com.controlxia.app.service
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -30,6 +31,9 @@ import com.controlxia.app.voice.WaveDetector
  * - 👋👋 dos saludos seguidos: te escucha (como decir el nombre).
  * - ✋ tapar un segundo: pospone la alarma que suena, frena al asistente, o
  *   pausa el video que estás mirando.
+ * - ✋↑ tapar un segundo o dos y soltar, bloqueado o con la pantalla apagada:
+ *   pausa la música, y la sigue si la había pausado un gesto. Anda con el
+ *   teléfono en la mesa o en la mano; en el bolsillo no (hay que soltar).
  *
  * Durante una llamada no hace nada (ahí el sensor es para la oreja). Si la
  * prendió y enseguida queda tapado (estaba en el bolsillo), la vuelve a apagar.
@@ -46,6 +50,7 @@ class WaveGestures(
     private val sensors = this.context.getSystemService(SensorManager::class.java)
     private val power = this.context.getSystemService(PowerManager::class.java)
     private val audio = this.context.getSystemService(AudioManager::class.java)
+    private val keyguard = this.context.getSystemService(KeyguardManager::class.java)
     // El que despierta al teléfono, si existe: con la pantalla apagada es el único que avisa seguro.
     private val sensor: Sensor? = sensors?.let { it.getDefaultSensor(Sensor.TYPE_PROXIMITY, true) ?: it.getDefaultSensor(Sensor.TYPE_PROXIMITY) }
     private var offEvents = 0
@@ -55,6 +60,9 @@ class WaveGestures(
     private val checkCover = Runnable { detector.checkCover(SystemClock.elapsedRealtime())?.let { handle(it) } }
     private var listening = false
     private var wokeAt = Long.MIN_VALUE / 2
+
+    /** Lo que hizo el "tapar" de esta vez, si hizo algo (así al soltar no hace otra cosa). */
+    private var coverUsed = false
 
     @Suppress("DEPRECATION") // Sigue siendo la forma de prender la pantalla desde un servicio.
     private val screenLock: PowerManager.WakeLock? by lazy {
@@ -90,7 +98,9 @@ class WaveGestures(
         } else {
             offEvents = 0
         }
+        val wasNear = detector.isNear
         val result = detector.feed(isNear(event), now)
+        if (detector.isNear && !wasNear) coverUsed = false
         if (detector.isNear) {
             handler.removeCallbacks(checkCover)
             handler.postDelayed(checkCover, detector.coverMs)
@@ -106,6 +116,7 @@ class WaveGestures(
         when (event) {
             is WaveDetector.Event.Wave -> onWave(event.count)
             WaveDetector.Event.Cover -> onCover()
+            WaveDetector.Event.Hold -> onHold()
         }
     }
 
@@ -122,6 +133,7 @@ class WaveGestures(
 
     private fun onCover() {
         val now = SystemClock.elapsedRealtime()
+        coverUsed = true
         when {
             OwnAlarms.ringing.value != null -> {
                 AgentLog.add("SALUDOS tapaste el teléfono: pospongo la alarma")
@@ -143,6 +155,34 @@ class WaveGestures(
                 feedback.vibrate(40)
                 DeviceControl(context).media(DeviceControl.Media.PAUSE)
             }
+            else -> coverUsed = false
+        }
+    }
+
+    /**
+     * Tapar y soltar, bloqueado o con la pantalla apagada (desbloqueado están
+     * las señas con la cámara, y la mano que usa el teléfono tapa el sensor
+     * sin querer): pausa la música, o la sigue si la pausó un gesto.
+     */
+    private fun onHold() {
+        if (coverUsed) return
+        if (power.isOn() && !locked()) return
+        val now = SystemClock.elapsedRealtime()
+        val device = DeviceControl(context)
+        when {
+            musicPlaying() -> {
+                AgentLog.add("SALUDOS tapar y soltar: pauso la música")
+                feedback.vibrate(40)
+                device.media(DeviceControl.Media.PAUSE)
+                GesturePause.paused(now)
+            }
+            GesturePause.resumable(now) -> {
+                AgentLog.add("SALUDOS tapar y soltar: sigue la música")
+                feedback.vibrate(25)
+                device.media(DeviceControl.Media.PLAY)
+                GesturePause.resumed()
+            }
+            else -> AgentLog.add("SALUDOS tapar y soltar, pero no suena nada ni hay nada pausado por un gesto")
         }
     }
 
@@ -166,9 +206,11 @@ class WaveGestures(
         it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION || it == AudioManager.MODE_RINGTONE
     }
 
-    private fun playingVideo(): Boolean =
-        XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO &&
-            runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+    private fun playingVideo(): Boolean = XiaAccessibilityService.foregroundPackage in MediaApps.VIDEO && musicPlaying()
+
+    private fun musicPlaying(): Boolean = runCatching { audio?.isMusicActive == true }.getOrDefault(false)
+
+    private fun locked(): Boolean = keyguard?.isKeyguardLocked == true
 
     private fun PowerManager?.isOn(): Boolean = this?.isInteractive == true
 

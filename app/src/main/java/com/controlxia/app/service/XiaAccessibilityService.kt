@@ -84,7 +84,10 @@ class XiaAccessibilityService : AccessibilityService() {
         val now = android.os.SystemClock.elapsedRealtime()
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED,
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
+                lastUserActivityAt = now
+                lastTouchAt = now
+            }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> lastUserActivityAt = now
             AccessibilityEvent.TYPE_VIEW_SCROLLED ->
                 if (now - com.controlxia.app.actions.Gestures.lastDispatchAt > OWN_GESTURE_MS) lastUserActivityAt = now
@@ -116,6 +119,17 @@ class XiaAccessibilityService : AccessibilityService() {
 
         /** Si estuviste usando el teléfono en los últimos [ms]. */
         fun userActiveWithin(ms: Long): Boolean = android.os.SystemClock.elapsedRealtime() - lastUserActivityAt < ms
+
+        /** Cuándo tocaste un botón por última vez (en la pantalla de bloqueo, el PIN o una notificación). */
+        @Volatile
+        private var lastTouchAt = 0L
+
+        /**
+         * Si tocaste algo en los últimos [ms]. Con el teléfono bloqueado se usa
+         * esto y no [userActiveWithin]: la pantalla de bloqueo cambia textos y se
+         * desplaza sola (reloj, música, notificaciones) sin que la toques.
+         */
+        fun userTouchedWithin(ms: Long): Boolean = android.os.SystemClock.elapsedRealtime() - lastTouchAt < ms
 
         private const val OWN_GESTURE_MS = 1_500L
 
