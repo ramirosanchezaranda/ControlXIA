@@ -208,6 +208,8 @@ fun WakeWordSettingsScreen(onBack: () -> Unit) {
 
             SectionLabel("En pantalla")
             OnScreenContent(settings)
+            SectionLabel("Modo en vivo")
+            LiveModeContent(settings)
 
             SectionLabel("Gestos con las manos")
             WaveContent(settings)
@@ -567,6 +569,53 @@ private fun OnScreenContent(settings: WakeWordSettings) {
                 note = if (ScreenCanvas.demo()) null else "Para verlo, activá el control de apps (Permisos)."
             }
         })
+    }
+}
+
+/** El modo en vivo: comandos cortos sin decir el nombre, pausar y corregir un pedido en curso. */
+@Composable
+private fun LiveModeContent(settings: WakeWordSettings) {
+    val context = LocalContext.current
+    var minutes by remember { mutableStateOf(settings.liveIdleMinutes) }
+    var volume by remember { mutableStateOf(settings.liveVolumeStop) }
+    var early by remember { mutableStateOf(settings.liveEarlyStart) }
+    val options = listOf(1, 2, 5, 10)
+    Text(
+        "Decí «${settings.agentName}, modo en vivo» (o mantené apretada mi burbuja) y ya no hace falta mi nombre: " +
+            "«abajo», «atrás», «tocá cinco», «otra vez», «esperá», «seguí», «pará», «salí». " +
+            "Los comandos cortos se hacen al instante y sin internet.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Muted,
+    )
+    Text("Se cierra solo sin usarlo", style = MaterialTheme.typography.titleSmall)
+    SegmentedControl(
+        options = options.map { "$it min" },
+        selected = options.indexOf(minutes).coerceAtLeast(0),
+        onSelect = {
+            minutes = options[it]
+            settings.liveIdleMinutes = minutes
+        },
+    )
+    SwitchRow(
+        title = "Empezar mientras hablás",
+        detail = "Si decís «abrí Mercado Libre y…», abro la app apenas la nombrás, sin esperar el final. Solo abre apps.",
+        checked = early,
+        onChange = {
+            early = it
+            settings.liveEarlyStart = it
+        },
+    )
+    SwitchRow(
+        title = "Frenar con el volumen",
+        detail = "Bajar el volumen dos veces seguidas me frena. Si tu teléfono no entrega las teclas, no anda.",
+        checked = volume,
+        onChange = {
+            volume = it
+            settings.liveVolumeStop = it
+        },
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TechButton("Abrir el modo en vivo", filled = false, onClick = { WakeWordService.openLive(context) })
     }
 }
 

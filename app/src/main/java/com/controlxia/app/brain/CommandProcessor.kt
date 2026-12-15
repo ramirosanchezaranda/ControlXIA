@@ -82,6 +82,22 @@ class CommandProcessor(context: Context) {
         var reviewed = false
     }
 
+    /** Pausar y seguir el pedido de varios pasos en curso (modo en vivo). */
+    val planControl: PlanControl get() = plans.control
+
+    /** La app que dejó el pedido anterior, para que una corrección siga ahí (solo para el próximo pedido). */
+    @Volatile
+    private var correctionApp: String? = null
+
+    /** "No, buscá zapatillas negras": el pedido nuevo con el contexto del anterior (la app abierta). */
+    suspend fun correct(text: String, onProgress: (String) -> Unit = {}): Reply {
+        correctionApp = plans.lastApp
+        return process(text, onProgress)
+    }
+
+    /** Un comando del modo en vivo, sin pasar por el resto del cerebro. */
+    suspend fun runDirect(command: DirectCommands.Command): Reply? = direct.run(command)
+
     /** Detalle técnico del último error (para mostrar en la app), o null. */
     @Volatile
     var lastError: String? = null
@@ -132,7 +148,7 @@ class CommandProcessor(context: Context) {
 
         // Pedidos de varios pasos ("entrá a Mercado Libre, buscá zapatillas, ordená por
         // precio y guardalo en una nota"): los hace la app, en orden, sin el modelo.
-        val plan = TaskPlanner.plan(command, agentName)
+        val plan = TaskPlanner.plan(command, agentName, app = correctionApp.also { correctionApp = null })
         if (plan.complete && needsPlanRunner(plan)) return runPlan(command, plan, onProgress)
 
         // "Atrás", "tocá 5", "subí el volumen", "sacá una foto": al instante, sin el modelo.

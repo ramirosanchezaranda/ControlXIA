@@ -52,6 +52,9 @@ object DirectCommands {
 
     data object Help : Command
 
+    /** "Modo en vivo" / "salí del modo en vivo": abre o cierra la sesión sin decir el nombre cada vez. */
+    data class LiveMode(val on: Boolean) : Command
+
     /**
      * "¿Podés controlar mi pantalla?" / "controlá el teléfono": no es una acción
      * sino una pregunta sobre lo que sabe hacer. Se contesta acá (que sí, y cómo),
@@ -134,6 +137,9 @@ object DirectCommands {
     }
 
     private val RULES: List<Pair<Regex, (MatchResult, String) -> Command?>> = listOf(
+        // Modo en vivo (antes que los ajustes rápidos, que se quedarían con "activá …")
+        rule("(?:sali|salir|termina|terminar|cerra|cerrar|desactiva|desactivar|apaga|apagar|fin) (?:del |el |de )?modo (?:en )?vivo") { LiveMode(false) },
+        rule("(?:(?:activa|activar|prende|prender|pone|poner|empeza|empezar|inicia|iniciar|abri|abrir|entra a|entra en|anda a) )?(?:el )?modo (?:en )?vivo") { LiveMode(true) },
         // Sistema
         rule("(?:atras|volve|volver|volve atras|anda atras|ir atras|para atras|hacia atras|regresa|regresar|retrocede|retroceder)") { Global(GlobalAction.BACK) },
         rule("(?:inicio|pantalla (?:de )?inicio|(?:anda|ir|volve|volver|llevame) al inicio|(?:anda|ir|volve) a la pantalla (?:de )?inicio|home|escritorio|menu principal)") { Global(GlobalAction.HOME) },

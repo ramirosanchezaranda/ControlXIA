@@ -244,7 +244,7 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 
 - [x] Fase 1 — Más rápido y medido (0.20.0) — hecha; falta que el usuario pruebe en el OPPO y complete la columna «antes» de §10
 - [x] Fase 2 — El lienzo (0.21.0) — hecha; falta probar en el OPPO cómo se ve y se comporta la ventana encima de ColorOS
-- [ ] Fase 3 — Modo en vivo (0.22.0)
+- [x] Fase 3 — Modo en vivo (0.22.0) — hecha; no se probó con voz real ni en el OPPO (ver notas)
 - [ ] Fase 4 — Modo enseñar (0.23.0)
 - [ ] Fase 5 — Recetas (0.24.0)
 - [ ] Fase 6 — Ver más y una IA más ágil (0.25.0)
@@ -278,3 +278,17 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 - **Arreglo del «controlar pantalla no está soportado»** (pedido del usuario con captura): la causa era que el prompt de `LlmPlanner` no sabía nada del control de pantalla y el modelo contestaba `cannot`. Dos arreglos: `DirectCommands.ScreenAbout` (respuesta local sin IA: «Sí. Mirá.» y la demo) y el prompt, que ahora conoce «mostrá los números / tocá N / mantené apretado N» y tiene prohibido decir que no está soportado.
 - **No se pudo probar en el teléfono**: queda sin comprobar cómo se ve la ventana en ColorOS (la barra de estado, el recorte de la cámara frontal, el teclado), si el anillo y la flecha se ven bien sobre fondos claros y cuánto pesa la animación en la batería. Lo comprobado: `CanvasLayoutTest` (17 pruebas), `StepTitlesTest` (7), las frases nuevas en `DirectCommandsTest` y el prompt en `LlmPlannerTest`; compila con lint sin errores.
 - **No se sumó captura Robolectric de la sección «En pantalla»** (el plan lo pedía): `ScreenshotTest` no entra a esa pantalla interna de ajustes y no vale la pena armar el recorrido solo para eso. Queda como pendiente chico.
+
+**Fase 3 (0.22.0)**
+
+- **Un solo oído nuevo, `VoskLiveEngine`**, que no se corta al oír algo (el motor del nombre sí). Gramática cerrada (`LiveCommands.PHRASES`, solo con las palabras que el modelo conoce: `LiveCommands.usable`) + el nombre + `[unk]`. Decide `LiveHearing.decide` (pura, con pruebas sobre JSON de Vosk).
+- **Lo que no es un comando no se pierde**: el audio desde el último silencio se vuelve a decodificar con el vocabulario completo y, si empieza con un verbo de pedido (`LiveCommands.looksLikeRequest`), sigue el camino normal sin nombre. Si no, se ignora (charla de fondo, tele). Diferencia con el plan: el plan abría el reconocedor de Google, pero a esa altura ya habías terminado de hablar. Costo: esos pedidos se entienden con el modelo chico de Vosk (menos preciso que Google); lo que manda algo igual pide «sí».
+- **Mientras trabaja**, el oído pasa a `working = true`: solo «esperá», «seguí», «pará» y correcciones (`no, …`/`mejor …`). Reemplaza al motor de «pará» en esa etapa.
+- **Pausar entre pasos**: `PlanControl` (`checkpoint` antes de cada paso); la lista muestra ⏸ en el paso. No frena un paso a la mitad. «Pausa»/«seguí» sin pedido en marcha son pausa/play de la música o el video.
+- **Corregir = pedido nuevo con la app del anterior** (`CommandProcessor.correct` → `TaskPlanner.plan(app = …)`), como proponía el plan («empezar simple»): no rehace los pasos que faltaban (por ejemplo el orden por precio).
+- **Tu toque pausa solo en el modo en vivo** y solo cuenta clics (no deslizamientos: los carruseles y videos se mueven solos). `TouchJudge` descarta los avisos que llegan hasta 1,5 s después de una acción de Beto (`XiaAccessibilityService.noteOwnAction()` en `Nodes.click`, `Gestures`, enviar y cámara). El diagnóstico dice «toques tuyos N, de Beto ignorados M»: **mirarlo en el OPPO**; si «tuyos» sube solo, ColorOS manda los avisos fuera de la ventana. La pausa llega al próximo paso, no corta el actual.
+- **Empezar mientras hablás** (`EarlyStart`): solo «abrí X y…» (nunca algo con consecuencias) y solo en el camino con nombre (Google manda parciales; Vosk no). Se apaga en ajustes.
+- **Bajar el volumen dos veces** (apagado por defecto): `canRequestFilterKeyEvents` en el XML y `FLAG_REQUEST_FILTER_KEY_EVENTS` solo durante la sesión; la tecla siempre sigue su camino. Sin probar si ColorOS entrega las teclas.
+- **Entrar**: «modo en vivo» (`DirectCommands.LiveMode`), mantener apretada la burbuja o el botón de Ajustes. **Salir**: «salí», tocar la burbuja (si estaba quieta; si trabajaba, primero frena), o solos tras 1/2/5/10 min sin usarlo. En vivo no hay ronda de conversación sin nombre con Google, salvo si hace una pregunta.
+- **Silencioso**: los comandos no hablan; el resultado va en la burbuja y como subtítulo.
+- **No se hizo**: «minutos en vivo» en `PowerStats` (está en `LiveStats`, línea «En vivo» del diagnóstico); prueba con audio sintético y el modelo real (no hay modelo en el entorno).

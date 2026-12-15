@@ -181,7 +181,7 @@ class CameraControl(private val context: Context) {
     }
 
     private fun click(service: XiaAccessibilityService, node: AccessibilityNodeInfo): Boolean =
-        node.performAction(AccessibilityNodeInfo.ACTION_CLICK) || Gestures.tap(service, node)
+        node.also { XiaAccessibilityService.noteOwnAction() }.performAction(AccessibilityNodeInfo.ACTION_CLICK) || Gestures.tap(service, node)
 
     private suspend fun waitForCamera(timeoutMs: Long): AccessibilityNodeInfo? {
         val deadline = System.currentTimeMillis() + timeoutMs

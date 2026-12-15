@@ -48,6 +48,9 @@ class ListeningOverlay(private val context: Context) {
     /** Tocar la burbuja frena lo que el asistente esté haciendo o diciendo. */
     var onTap: (() -> Unit)? = null
 
+    /** Mantener apretada la burbuja abre el modo en vivo. */
+    var onLongPress: (() -> Unit)? = null
+
     fun canShow(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
 
@@ -168,6 +171,10 @@ class ListeningOverlay(private val context: Context) {
             it.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80)
                 .withEndAction { it.animate().scaleX(1f).scaleY(1f).setDuration(160).start() }.start()
             onTap?.invoke()
+        }
+        pill.setOnLongClickListener {
+            onLongPress?.invoke()
+            true
         }
         this.statusView = statusView
         return pill

@@ -2,7 +2,7 @@
 
 Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
 
-Última actualización: versión **0.21.0** (versionCode 27), diciembre de 2026.
+Última actualización: versión **0.22.0** (versionCode 28), diciembre de 2026.
 
 ---
 
@@ -121,6 +121,10 @@ Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pa
 - `ScreenCanvas` es **una** ventana `TYPE_ACCESSIBILITY_OVERLAY` que no se puede tocar; se esconde en las capturas, vence sola y se limpia al desconectarse la accesibilidad. `CanvasLayout` (sin Android) decide dónde van los carteles y la lista.
 - «Podés controlar mi pantalla» (`DirectCommands.ScreenAbout`): contesta que sí y muestra el dedo; antes el modelo respondía «controlar pantalla no está soportado» porque el prompt no sabía del control de pantalla.
 
+### 4.9 Modo en vivo (0.22)
+- «Modo en vivo» (voz, burbuja mantenida o Ajustes → Modo en vivo): `VoskLiveEngine` oye una lista cerrada de comandos cortos sin el nombre y sin internet (`LiveCommands`: arriba/abajo/izquierda/derecha, atrás, inicio, tocá N, otra vez, volumen, números, pausa/seguí/pará, más rápido/despacio, salí). Se hacen al instante y en silencio (`CommandProcessor.runDirect`).
+- Lo que parece un pedido («abrí el chat de Juan») se decodifica libre y sigue el camino normal; mientras trabaja: «esperá»/«seguí» (`PlanControl`), «no, …» corrige (`CommandProcessor.correct`), tu toque pausa (`TouchJudge`), «pará», burbuja o volumen ×2 frenan. Se cierra solo (`LiveSession`, 1–10 min).
+
 ---
 
 ## 5. Batería (lo que hay y lo que se investigó)
@@ -133,7 +137,8 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 
 ## 6. Pendiente / ideas
 
-- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0. **Fases 1 y 2 hechas** (0.20.0: esperas por avisos de pantalla + velocidad en el diagnóstico; 0.21.0: el lienzo). Sigue la **fase 3: modo en vivo** (0.22.0), y después modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil, más una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0. **Fases 1 a 3 hechas** (0.20.0: esperas por avisos + velocidad; 0.21.0: el lienzo; 0.22.0: modo en vivo). Sigue la **fase 4: modo enseñar** (0.23.0), y después recetas aprendidas mirando, OCR/visión y agente más ágil, más una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Probar 0.22.0 en el OPPO**: decir «modo en vivo»; «abajo» ×5 en una lista, «atrás», «tocá cinco» tras «mostrá los números», «otra vez»; un pedido de varios pasos con «esperá»/«seguí» y «no, buscá …»; tocar la pantalla mientras trabaja (debe pausar) y mirar en «Copiar diagnóstico» la línea «En vivo: … toques tuyos / de Beto ignorados»; «salí». Ver si el reconocimiento con el modelo chico anda con la tele de fondo y si el volumen ×2 llega (apagado por defecto).
 - **Probar 0.21.0 en el OPPO**: decir «podés controlar mi pantalla» (tiene que contestar que sí y mostrar el dedo yendo a tres lugares), «mostrá los números» → «tocá 5» (se ve el dedo antes del toque), un pedido de varios pasos (lista que se va tildando) y Ajustes → Asistente y activación → «En pantalla» (velocidad del dedo, lista de pasos, respuestas escritas). Mirar si la ventana se ve bien sobre ColorOS (barra de estado, cámara, teclado) y si la velocidad «Sin dedo» devuelve los tiempos de la 0.20. Pendiente chico: captura Robolectric de la sección «En pantalla».
 - **Probar 0.20.0 en el OPPO**: en "Copiar diagnóstico" mirar «Espera de pantalla: …» (si dice «pausas fijas», ColorOS no deja mandar avisos de contenido y la espera vuelve a ser la de antes) y «Velocidad: …»; correr el banco de pruebas de `PLAN_EN_VIVO.md` §10 (la columna «antes» pide la 0.19.0 con cronómetro).
 - Ver en un diagnóstico real de la 0.19: si la cámara frontal del OPPO acepta < 15 fps (línea "cámara prendida a N cuadros/s, en reposo M"), cuánto trabaja el reconocedor con la tele, y si ✋↑ se dispara solo en el bolsillo.
@@ -160,3 +165,4 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 | 0.19.0 | Batería (compuerta con tele/música, cámara en reposo profundo, consumo en el diagnóstico); bloqueado: ✋↑ tapar y soltar para la música, ✊ que sigue lo pausado, pantalla que dura entre señas, espera al desbloqueo facial |
 | 0.20.0 | «Beto en vivo» fase 1: esperas por avisos de la pantalla en vez de pausas fijas, velocidad medida por pedido y paso en el diagnóstico, banco de pruebas de velocidad |
 | 0.21.0 | «Beto en vivo» fase 2, el lienzo: dedo fantasma (mouse con nombre) antes de cada toque, lista de pasos, subtítulos, ajustes «En pantalla»; «podés controlar mi pantalla» ya no dice que no está soportado |
+| 0.22.0 | «Beto en vivo» fase 3, modo en vivo: comandos cortos sin nombre al instante (Vosk con gramática), pausar/seguir/corregir un pedido, tu toque lo pausa, empezar mientras hablás, frenar con el volumen ×2 (opcional) |

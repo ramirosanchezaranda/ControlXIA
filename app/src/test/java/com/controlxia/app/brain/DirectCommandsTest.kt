@@ -22,6 +22,7 @@ import com.controlxia.app.brain.DirectCommands.Camera
 import com.controlxia.app.brain.DirectCommands.CameraAction
 import com.controlxia.app.brain.DirectCommands.StopVideoOrPause
 import com.controlxia.app.brain.DirectCommands.Help
+import com.controlxia.app.brain.DirectCommands.LiveMode
 import com.controlxia.app.brain.DirectCommands.ScreenAbout
 import com.controlxia.app.brain.DirectCommands.OpenApp
 import com.controlxia.app.brain.DirectCommands.PreviousApp
@@ -93,6 +94,8 @@ class DirectCommandsTest {
             "dale vuelta la cámara" to Camera(CameraAction.SWITCH),
             "abrí Instagram" to OpenApp("instagram"), "abrí mercado libre" to OpenApp("mercado libre"), "entrá a YouTube" to OpenApp("youtube"),
             "¿qué puedo decir?" to Help,
+            "modo en vivo" to LiveMode(true), "activá el modo en vivo" to LiveMode(true), "Beto, modo en vivo" to LiveMode(true),
+            "salí del modo en vivo" to LiveMode(false), "terminá el modo en vivo" to LiveMode(false),
             "¿podés controlar mi pantalla?" to ScreenAbout, "podés controlar mi pantalla" to ScreenAbout, "Beto, ¿podés manejar el teléfono?" to ScreenAbout,
             "controlá mi pantalla" to ScreenAbout, "controlame el celu" to ScreenAbout, "¿sabés usar las aplicaciones?" to ScreenAbout,
             "podés ver la pantalla del celular" to ScreenAbout, "tomá el control de mi teléfono" to ScreenAbout,

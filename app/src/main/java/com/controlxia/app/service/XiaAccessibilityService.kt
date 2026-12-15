@@ -13,6 +13,7 @@ import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.actions.ScreenNumbers
 import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.LiveStats
 import com.controlxia.app.permissions.A11yHealth
 
 /**
@@ -151,12 +152,46 @@ class XiaAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> {
                 lastUserActivityAt = now
                 lastTouchAt = now
+                // ¿Fuiste vos o fue Beto? (modo en vivo: tu toque pausa el pedido)
+                if (touches.isUser(now)) {
+                    LiveStats.userTouches = touches.userTouches
+                    onUserTouch?.invoke()
+                } else {
+                    LiveStats.ownIgnored = touches.ownIgnored
+                }
             }
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> lastUserActivityAt = now
             AccessibilityEvent.TYPE_VIEW_SCROLLED ->
                 if (now - com.controlxia.app.actions.Gestures.lastDispatchAt > OWN_GESTURE_MS) lastUserActivityAt = now
         }
     }
+
+    /** Con [on], las pulsaciones de volumen pasan por [onKeyEvent] (solo mientras dura el modo en vivo). */
+    @Synchronized
+    fun setKeyFilter(on: Boolean) {
+        runCatching {
+            val info = serviceInfo ?: return
+            val flag = android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            val wanted = if (on) info.flags or flag else info.flags and flag.inv()
+            if (wanted != info.flags) {
+                info.flags = wanted
+                serviceInfo = info
+            }
+        }.onFailure { AgentLog.add("ACCESIBILIDAD no pude ${if (on) "prender" else "apagar"} el filtro de teclas: ${it.message}") }
+    }
+
+    /** Bajar el volumen dos veces seguidas (si el modo en vivo lo pidió). La tecla siempre sigue su camino. */
+    override fun onKeyEvent(event: android.view.KeyEvent?): Boolean {
+        val stop = onVolumeDoublePress
+        if (stop != null && event != null && event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN &&
+            event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0
+        ) {
+            if (volumePress.press(android.os.SystemClock.elapsedRealtime())) runCatching { stop() }
+        }
+        return false
+    }
+
+    private val volumePress = DoublePress()
 
     private fun disconnected() {
         if (instance !== this) return
@@ -196,6 +231,20 @@ class XiaAccessibilityService : AccessibilityService() {
         fun userTouchedWithin(ms: Long): Boolean = android.os.SystemClock.elapsedRealtime() - lastTouchAt < ms
 
         private const val OWN_GESTURE_MS = 1_500L
+
+        /** Tus toques contra los de Beto (el modo en vivo se pausa con los tuyos). */
+        val touches = TouchJudge()
+
+        /** Beto está por tocar algo: el aviso de toque que llegue enseguida no es tuyo. */
+        fun noteOwnAction() = touches.own(android.os.SystemClock.elapsedRealtime())
+
+        /** Tocaste algo (no Beto). Lo conecta el modo en vivo; null = nadie escucha. */
+        @Volatile
+        var onUserTouch: (() -> Unit)? = null
+
+        /** Bajaste el volumen dos veces seguidas. Lo conecta el modo en vivo. */
+        @Volatile
+        var onVolumeDoublePress: (() -> Unit)? = null
 
         /** Cuánto quedan prendidos los avisos de contenido desde la última acción. */
         private const val CONTENT_WATCH_MS = 8_000L

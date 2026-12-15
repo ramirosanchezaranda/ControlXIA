@@ -146,6 +146,21 @@ class WakeWordSettings(context: Context) {
         get() = prefs.getBoolean(KEY_WRITTEN_REPLIES, false)
         set(value) = prefs.edit().putBoolean(KEY_WRITTEN_REPLIES, value).apply()
 
+    /** Minutos sin hablar ni tocar nada para que el modo en vivo se cierre solo. */
+    var liveIdleMinutes: Int
+        get() = prefs.getInt(KEY_LIVE_IDLE, 2).coerceIn(1, 10)
+        set(value) = prefs.edit().putInt(KEY_LIVE_IDLE, value.coerceIn(1, 10)).apply()
+
+    /** En el modo en vivo, bajar el volumen dos veces seguidas frena a Beto (necesita que el teléfono entregue las teclas). */
+    var liveVolumeStop: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_VOLUME, false)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_VOLUME, value).apply()
+
+    /** En el modo en vivo, abrir la app apenas se dice ("abrí Mercado Libre y…") sin esperar el final del pedido. */
+    var liveEarlyStart: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_EARLY, true)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_EARLY, value).apply()
+
     /** La palabra (o frase) que hay que decir para despertarlo. */
     fun spokenWakeWord(): String = wakeWord.ifBlank { agentName }
 
@@ -174,6 +189,9 @@ class WakeWordSettings(context: Context) {
         private const val KEY_FINGER = "finger_speed"
         private const val KEY_SHOW_STEPS = "show_steps"
         private const val KEY_WRITTEN_REPLIES = "written_replies"
+        private const val KEY_LIVE_IDLE = "live_idle_minutes"
+        private const val KEY_LIVE_VOLUME = "live_volume_stop"
+        private const val KEY_LIVE_EARLY = "live_early_start"
     }
 }
 

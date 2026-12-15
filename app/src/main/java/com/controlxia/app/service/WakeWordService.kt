@@ -23,13 +23,17 @@ import com.controlxia.app.XiaApplication
 import com.controlxia.app.actions.CameraControl
 import com.controlxia.app.actions.OwnAlarms
 import com.controlxia.app.actions.ScreenCanvas
+import com.controlxia.app.actions.ScreenNumbers
 import com.controlxia.app.actions.UnlockGate
 import com.controlxia.app.brain.CommandProcessor
 import com.controlxia.app.brain.Confirmation
+import com.controlxia.app.brain.DirectCommands
+import com.controlxia.app.brain.EarlyStart
 import com.controlxia.app.brain.PendingAction
 import com.controlxia.app.brain.Reply
 import com.controlxia.app.brain.StopWords
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.LiveStats
 import com.controlxia.app.permissions.A11yHealth
 import com.controlxia.app.permissions.PermissionManager
 import com.controlxia.app.ui.AssistantActivity
@@ -39,12 +43,14 @@ import com.controlxia.app.voice.AssistantState
 import com.controlxia.app.voice.ConfirmState
 import com.controlxia.app.voice.Feedback
 import com.controlxia.app.voice.ListenOptions
+import com.controlxia.app.voice.LiveCommands
 import com.controlxia.app.voice.ListeningOverlay
 import com.controlxia.app.voice.RecentCommandsStore
 import com.controlxia.app.voice.Speaker
 import com.controlxia.app.voice.SpeechHints
 import com.controlxia.app.voice.SpeechToText
 import com.controlxia.app.voice.VoiceBridge
+import com.controlxia.app.voice.VoskLiveEngine
 import com.controlxia.app.voice.VoskModelStore
 import com.controlxia.app.voice.VoskWakeWordEngine
 import com.controlxia.app.voice.WakeWordEngine
@@ -149,11 +155,24 @@ class WakeWordService : Service() {
     /** El pedido en curso se escribió (no se dijo): no seguir escuchando de más. */
     private var typedSession = false
 
+    /** El modo en vivo: comandos cortos sin decir el nombre (ver [LiveSession]). */
+    private var liveIdleMs = 120_000L
+    private val live = LiveSession { liveIdleMs }
+    private var liveOpenedAt = 0L
+    private val liveExpire = Runnable { onLiveTick() }
+
+    /** Ya se abrió la app del pedido que todavía se está diciendo (empezar mientras hablás). */
+    private var earlyDone = false
+
 
     override fun onCreate() {
         super.onCreate()
         current = WeakReference(this)
-        overlay = ListeningOverlay(this).apply { onTap = { main.post { stopCurrent("tocaste el aviso") } } }
+        overlay = ListeningOverlay(this).apply {
+            // Frena lo que esté haciendo; si ya estaba quieto en el modo en vivo, sale.
+            onTap = { main.post { if (live.isOpen && !listeningCommand) exitLive("tocaste la burbuja", true) else stopCurrent("tocaste el aviso") } }
+            onLongPress = { main.post { enterLive() } }
+        }
         // Mientras la cámara graba, el motor de voz escucha "terminá el video".
         CameraControl.onRecordingChanged = {
             main.post { if (listeningCommand) reloadPending = true else startListeningFresh() }
@@ -233,6 +252,10 @@ class WakeWordService : Service() {
             // Frenar lo que está haciendo (aviso, pantalla de bloqueo), sin apagar la escucha.
             ACTION_INTERRUPT -> main.post { stopCurrent("tocaste Frenar") }
             ACTION_RELOAD -> reloadWakeWord()
+            ACTION_LIVE -> {
+                startListening()
+                main.post { enterLive() }
+            }
             // Tocaste la esfera en la app: escuchar ya, sin decir el nombre.
             ACTION_LISTEN -> {
                 startListening()
@@ -380,7 +403,9 @@ class WakeWordService : Service() {
         agentName = settings.agentName
         val recording = CameraControl.recording
         val alarm = OwnAlarms.ringing.value != null
-        val engine = VoskWakeWordEngine(
+        val engine: WakeWordEngine = if (live.isOpen && !recording && !alarm) {
+            liveEngine(settings, working = false)
+        } else VoskWakeWordEngine(
             context = applicationContext,
             phrase = settings.spokenWakeWord(),
             sensitivity = settings.sensitivity,
@@ -663,6 +688,7 @@ class WakeWordService : Service() {
      */
     private fun transcribeCommand(announce: Boolean = false) {
         val recognizer = stt ?: AndroidSpeechToText(applicationContext).also { stt = it }
+        earlyDone = false
         // Esperando un sí o un no: un "sí" se toma apenas lo decís, sin esperar el silencio.
         val options = ListenOptions(
             hints = SpeechHints.build(agentName),
@@ -675,6 +701,7 @@ class WakeWordService : Service() {
         recognizer.listen(
             onPartial = { partial ->
                 if (!listeningCommand) return@listen
+                earlyStart(partial)
                 val shown = maskedStatus(partial, "Te escuché")
                 updateNotification("… $shown")
                 AssistantState.update(AssistantState.Phase.HEARD, shown)
@@ -745,7 +772,7 @@ class WakeWordService : Service() {
      * alta y reanuda la escucha del wake word al terminar de hablar. El trabajo
      * de red ocurre en la corrutina; las acciones y el TTS, en el main thread.
      */
-    private fun processAndRespond(command: String) {
+    private fun processAndRespond(command: String, correction: Boolean = false) {
         val processor = commandProcessor
             ?: CommandProcessor(applicationContext).also { commandProcessor = it }
         // Un agente puede tardar (abrir apps, leer pantallas): el wake lock se
@@ -754,7 +781,8 @@ class WakeWordService : Service() {
         startStopListener()
         processingJob = scope.launch {
             val reply = try {
-                processor.process(command) { step -> main.post { showProgress(step) } }
+                if (correction) processor.correct(command) { step -> main.post { showProgress(step) } }
+                else processor.process(command) { step -> main.post { showProgress(step) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -773,7 +801,19 @@ class WakeWordService : Service() {
         if (stopEngine != null || micLent || !PermissionManager.hasRecordAudio(this)) return
         val settings = WakeWordSettings(this)
         var engine: WakeWordEngine? = null
-        engine = VoskWakeWordEngine(
+        engine = if (live.isOpen) {
+            // En vivo, mientras trabaja también oye "esperá", "seguí" y las correcciones.
+            VoskLiveEngine(
+                context = applicationContext,
+                phrase = settings.spokenWakeWord(),
+                sensitivity = settings.sensitivity,
+                working = true,
+                agentName = settings.agentName,
+                numbersVisible = { false },
+                onCommand = { cmd, text -> main.post { if (stopEngine === engine) onLiveCommand(cmd, text) } },
+                onRequest = { text -> main.post { if (stopEngine === engine) onLiveCorrection(text) } },
+            )
+        } else VoskWakeWordEngine(
             context = applicationContext,
             phrase = settings.spokenWakeWord(),
             sensitivity = settings.sensitivity,
@@ -886,7 +926,7 @@ class WakeWordService : Service() {
         // Seguir escuchando sin wake word si preguntó algo ("¿Le mando…?") o
         // en modo conversación, salvo que el usuario se haya despedido.
         followUpPending = !answer.endsConversation && followUps < MAX_FOLLOW_UPS &&
-            (answer.expectsReply || (settings.conversationMode && !typedSession))
+            (answer.expectsReply || (settings.conversationMode && !typedSession && !live.isOpen))
         val window = settings.conversationSeconds * 1_000L
         followUpWindowMs = if (answer.expectsReply) maxOf(window, QUESTION_WINDOW_MS) else window
         lastBrainError = error
@@ -953,6 +993,7 @@ class WakeWordService : Service() {
         followUpPending = false
         inFollowUp = false
         overlay?.hide()
+        if (live.isOpen) livePill("En vivo · tocá para salir")
         AssistantState.idle()
         if (voiceWakeLock.isHeld) runCatching { voiceWakeLock.release() }
 
@@ -988,6 +1029,190 @@ class WakeWordService : Service() {
             AgentLog.add("ESCUCHA reanudada")
             startListening()
         }
+    }
+
+    // ---- Modo en vivo ----
+
+    private fun liveEngine(settings: WakeWordSettings, working: Boolean): WakeWordEngine = VoskLiveEngine(
+        context = applicationContext,
+        phrase = settings.spokenWakeWord(),
+        sensitivity = settings.sensitivity,
+        working = working,
+        agentName = settings.agentName,
+        numbersVisible = { ScreenNumbers.visible },
+        onCommand = { cmd, text -> main.post { onLiveCommand(cmd, text) } },
+        onRequest = { text -> main.post { onLiveRequest(text) } },
+    )
+
+    private fun enterLive() {
+        if (live.isOpen) return
+        val settings = WakeWordSettings(this)
+        liveIdleMs = settings.liveIdleMinutes * 60_000L
+        live.open(SystemClock.elapsedRealtime())
+        liveOpenedAt = SystemClock.elapsedRealtime()
+        LiveStats.sessions++
+        AgentLog.add("EN VIVO abierto (se cierra solo a los ${settings.liveIdleMinutes} min sin usarlo)")
+        XiaAccessibilityService.onUserTouch = { main.post { onUserTouched() } }
+        if (settings.liveVolumeStop) {
+            XiaAccessibilityService.instance?.setKeyFilter(true)
+            XiaAccessibilityService.onVolumeDoublePress = { main.post { onVolumeStop() } }
+        }
+        armLive()
+        if (listeningCommand) {
+            reloadPending = true
+        } else {
+            startListeningFresh()
+            livePill("En vivo · tocá para salir")
+            feedback.beep(soft = true)
+        }
+    }
+
+    private fun exitLive(why: String, say: Boolean) {
+        if (!live.isOpen) return
+        live.close()
+        LiveStats.openMs += SystemClock.elapsedRealtime() - liveOpenedAt
+        main.removeCallbacks(liveExpire)
+        XiaAccessibilityService.onUserTouch = null
+        XiaAccessibilityService.onVolumeDoublePress = null
+        XiaAccessibilityService.instance?.setKeyFilter(false)
+        AgentLog.add("EN VIVO cerrado: $why")
+        if (listeningCommand) {
+            reloadPending = true
+        } else {
+            overlay?.hide()
+            startListeningFresh()
+            if (say) speaker.speak("Listo, salí del modo en vivo.", UTT_TIME)
+        }
+    }
+
+    private fun armLive() {
+        main.removeCallbacks(liveExpire)
+        main.postDelayed(liveExpire, live.remainingMs(SystemClock.elapsedRealtime()).coerceAtLeast(1_000L))
+    }
+
+    private fun onLiveTick() {
+        if (!live.isOpen) return
+        val busy = processingJob?.isActive == true
+        if (busy) live.touch(SystemClock.elapsedRealtime())
+        if (live.expired(SystemClock.elapsedRealtime())) exitLive("pasó el tiempo sin usarlo", true) else armLive()
+    }
+
+    /** La burbuja del modo en vivo (siempre que no esté la app a la vista ni el teléfono bloqueado). */
+    private fun livePill(status: String) {
+        if (!live.isOpen) return
+        if (appVisible || isLockedOrScreenOff()) overlay?.hide() else overlay?.show(agentName, status)
+    }
+
+    /** Un comando corto, sin hablar: se hace y se ve en pantalla. */
+    private fun instantDirect(command: DirectCommands.Command) {
+        LiveStats.instant++
+        val processor = commandProcessor ?: CommandProcessor(applicationContext).also { commandProcessor = it }
+        scope.launch {
+            val reply = try {
+                processor.runDirect(command)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val text = reply?.shown ?: reply?.text?.takeIf { it.isNotBlank() }
+            if (text != null && !listeningCommand) livePill(text)
+            if (reply != null && reply.text.isNotBlank()) ScreenCanvas.caption(reply.text, force = true)
+        }
+    }
+
+    private fun onLiveCommand(cmd: LiveCommands.Live, text: String) {
+        if (!live.isOpen) return
+        live.touch(SystemClock.elapsedRealtime())
+        armLive()
+        AgentLog.add("EN VIVO «$text»")
+        val control = commandProcessor?.planControl
+        when (cmd) {
+            LiveCommands.Stop -> if (listeningCommand) stopCurrent("dijiste «$text»")
+            LiveCommands.Pause ->
+                if (control != null && control.active) {
+                    if (control.pause()) showProgress("⏸ Pausa al terminar este paso")
+                } else {
+                    instantDirect(DirectCommands.Media(DirectCommands.MediaAction.PAUSE))
+                }
+            LiveCommands.Resume ->
+                if (control != null && control.isPaused) {
+                    live.noteResume(SystemClock.elapsedRealtime())
+                    control.resume()
+                    showProgress("Sigo")
+                } else {
+                    instantDirect(DirectCommands.Media(DirectCommands.MediaAction.PLAY))
+                }
+            LiveCommands.Again -> live.again()?.let { instantDirect(it) }
+            LiveCommands.Faster, LiveCommands.Slower -> {
+                val settings = WakeWordSettings(this)
+                val next = if (cmd == LiveCommands.Faster) LiveSession.faster(settings.fingerSpeed) else LiveSession.slower(settings.fingerSpeed)
+                if (next != null) settings.fingerSpeed = next
+                ScreenCanvas.reloadSettings()
+                livePill("Dedo: ${(next ?: settings.fingerSpeed).label}")
+            }
+            LiveCommands.Exit -> exitLive("lo pediste", true)
+            is LiveCommands.Run -> {
+                live.remember(cmd.command, cmd.repeatable)
+                instantDirect(cmd.command)
+            }
+        }
+    }
+
+    /** Un pedido dicho sin el nombre (lo que no es un comando corto): sigue el camino normal. */
+    private fun onLiveRequest(text: String) {
+        if (!live.isOpen || listeningCommand) return
+        live.touch(SystemClock.elapsedRealtime())
+        LiveStats.requests++
+        AgentLog.add("EN VIVO pedido sin nombre «$text»")
+        startTextInteraction(text)
+    }
+
+    /** "No, buscá zapatillas negras" mientras trabaja: frena lo que falta y hace el pedido corregido. */
+    private fun onLiveCorrection(text: String) {
+        val fixed = LiveCommands.correction(text) ?: return
+        if (!listeningCommand || processingJob?.isActive != true) return
+        LiveStats.corrections++
+        AgentLog.add("EN VIVO corrección «$text»")
+        stopStopListener()
+        commandProcessor?.interrupt()
+        processingJob?.cancel()
+        processingJob = null
+        speaker.stop()
+        feedback.vibrate(40)
+        lastCommand = fixed
+        AssistantState.update(AssistantState.Phase.HEARD, "“$fixed”")
+        pill("“$fixed”")
+        processAndRespond(fixed, correction = true)
+    }
+
+    /** Tocaste la pantalla mientras Beto trabaja: lo tuyo gana, queda en pausa. */
+    private fun onUserTouched() {
+        val control = commandProcessor?.planControl ?: return
+        val working = processingJob?.isActive == true && control.active
+        if (!live.shouldPauseForTouch(SystemClock.elapsedRealtime(), working, control.isPaused)) return
+        if (control.pause()) {
+            LiveStats.touchPauses++
+            AgentLog.add("EN VIVO pausa: tocaste la pantalla")
+            feedback.vibrate(40)
+            showProgress("⏸ Te dejo. Decime «seguí»")
+            speaker.speak("Te dejo. Decime «seguí» cuando quieras.", UTT_TIME)
+        }
+    }
+
+    /** Bajaste el volumen dos veces seguidas: frena. */
+    private fun onVolumeStop() {
+        if (listeningCommand && processingJob?.isActive == true) stopCurrent("bajaste el volumen dos veces")
+    }
+
+    /** Empezar mientras hablás: si ya se dijo "abrí X y…", abre X sin esperar el final. */
+    private fun earlyStart(partial: String) {
+        if (earlyDone || !live.isOpen || lockedSession || !WakeWordSettings(this).liveEarlyStart) return
+        val app = EarlyStart.appToOpen(partial, agentName) ?: return
+        earlyDone = true
+        AgentLog.add("EN VIVO empiezo ya: abro $app")
+        val processor = commandProcessor ?: CommandProcessor(applicationContext).also { commandProcessor = it }
+        scope.launch { runCatching { processor.runDirect(DirectCommands.OpenApp(app)) } }
     }
 
     private fun startListeningFresh() {
@@ -1067,6 +1292,12 @@ class WakeWordService : Service() {
         VoiceBridge.overlayHidden = null
         UnlockGate.onUnlocked = null
         OwnAlarms.onRingingChanged = null
+        if (live.isOpen) {
+            live.close()
+            XiaAccessibilityService.onUserTouch = null
+            XiaAccessibilityService.onVolumeDoublePress = null
+            XiaAccessibilityService.instance?.setKeyFilter(false)
+        }
         policy?.stop()
         policy = null
         waves?.stop()
@@ -1094,6 +1325,7 @@ class WakeWordService : Service() {
         const val ACTION_INTERRUPT = "com.controlxia.app.action.INTERRUPT"
         const val ACTION_HANDS_UP = "com.controlxia.app.action.HANDS_UP"
         const val ACTION_LISTEN = "com.controlxia.app.action.LISTEN"
+        const val ACTION_LIVE = "com.controlxia.app.action.LIVE"
         const val ACTION_TEXT = "com.controlxia.app.action.TEXT"
         const val ACTION_ANSWER = "com.controlxia.app.action.ANSWER"
         const val EXTRA_TEXT = "text"
@@ -1238,6 +1470,15 @@ class WakeWordService : Service() {
         /** Frena lo que el asistente esté haciendo o diciendo (sin apagar la escucha). */
         fun interrupt(context: Context) {
             if (running) tryStart(context, ACTION_INTERRUPT)
+        }
+
+        /** Abre el modo en vivo (prende la escucha si estaba apagada). */
+        fun openLive(context: Context): Boolean = tryStart(context, ACTION_LIVE)
+
+        /** Abre o cierra el modo en vivo (desde un comando de voz, ya con el servicio andando). */
+        fun setLive(on: Boolean) {
+            val service = current?.get() ?: return
+            service.main.post { if (on) service.enterLive() else service.exitLive("lo pediste", false) }
         }
 
         /** Aplica cambios de la palabra de activación sin apagar el servicio. */

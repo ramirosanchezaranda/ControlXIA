@@ -67,11 +67,11 @@ object TaskPlanner {
 
     private class Part(val text: String, val step: Step, val before: Context, val after: Context)
 
-    fun plan(text: String, agentName: String = "", today: LocalDate = LocalDate.now()): Plan {
+    fun plan(text: String, agentName: String = "", today: LocalDate = LocalDate.now(), app: String? = null): Plan {
         val pieces = split(stripLeadIn(text.trim(), agentName))
         val parts = mutableListOf<Part>()
         val unknown = mutableListOf<String>()
-        var context = Context()
+        var context = Context(app = app)
         for ((separator, raw) in pieces) {
             val fragment = imperative(stripLeadIn(raw, agentName))
             if (DirectCommands.normalize(fragment, agentName).isEmpty()) continue

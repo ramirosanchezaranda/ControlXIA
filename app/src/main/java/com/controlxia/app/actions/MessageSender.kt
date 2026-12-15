@@ -84,7 +84,7 @@ class MessageSender(private val context: Context) {
                     "válido. ¿Querés que lo mande por SMS?"
             }
             val send = findSendButton(root)
-            if (send != null && send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            if (send != null && send.also { XiaAccessibilityService.noteOwnAction() }.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                 AgentLog.add("WHATSAPP enviado")
                 return "Listo, le mandé el WhatsApp a ${contact.name}."
             }

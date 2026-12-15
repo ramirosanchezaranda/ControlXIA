@@ -20,7 +20,7 @@ object Gestures {
     /** Dos toques rápidos en el mismo lugar ("me gusta" en reels y videos cortos). */
     fun doubleTapAt(service: AccessibilityService, x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
-        lastDispatchAt = android.os.SystemClock.elapsedRealtime()
+        lastDispatchAt = android.os.SystemClock.elapsedRealtime().also { com.controlxia.app.service.XiaAccessibilityService.noteOwnAction() }
         return service.dispatchGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
@@ -74,7 +74,7 @@ object Gestures {
     ): Boolean = stroke(service, Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, durationMs)
 
     private fun stroke(service: AccessibilityService, path: Path, durationMs: Long): Boolean =
-        service.also { lastDispatchAt = android.os.SystemClock.elapsedRealtime() }.dispatchGesture(
+        service.also { lastDispatchAt = android.os.SystemClock.elapsedRealtime().also { com.controlxia.app.service.XiaAccessibilityService.noteOwnAction() } }.dispatchGesture(
             GestureDescription.Builder()
                 .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
                 .build(),

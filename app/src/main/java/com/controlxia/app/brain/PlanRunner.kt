@@ -38,6 +38,14 @@ class PlanRunner(
     private val registry: ToolRegistry,
     private val direct: DirectCommandRunner,
 ) {
+    /** Pausar y seguir entre pasos (modo en vivo). */
+    val control = PlanControl()
+
+    /** La app en la que quedó el último pedido: una corrección ("no, buscá otra cosa") sigue ahí. */
+    @Volatile
+    var lastApp: String? = null
+        private set
+
     /** Lo que se dice al terminar; con [pending], la pregunta que espera el "sí". */
     class Result(val spoken: String, val pending: PendingAction? = null)
 
@@ -67,12 +75,24 @@ class PlanRunner(
         // Prende los avisos de la pantalla desde ya: el primer paso ya los usa para esperar.
         ScreenSettle.prime()
         val state = State().also { it.titles = if (plan.steps.size >= 2) plan.steps.map(StepTitles::of) else emptyList() }
-        return runFrom(plan.steps, 0, state, onProgress)
+        control.reset()
+        control.active = true
+        try {
+            return runFrom(plan.steps, 0, state, onProgress)
+        } finally {
+            control.active = false
+            control.reset()
+        }
     }
 
     private suspend fun runFrom(steps: List<Step>, start: Int, state: State, onProgress: (String) -> Unit): Result {
         val done = mutableListOf<String>()
         for (i in start until steps.size) {
+            control.checkpoint {
+                AgentLog.add("PLAN en pausa antes del paso ${i + 1}")
+                ScreenCanvas.checklist(state.titles.mapIndexed { k, t -> if (k == i) "$t ⏸" else t }, i)
+                onProgress("⏸ En pausa: decí «seguí»")
+            }
             val startedAt = SpeedStats.nowMs()
             // La lista de pasos en pantalla: este es el que está en marcha.
             ScreenCanvas.checklist(state.titles, i)
@@ -84,6 +104,7 @@ class PlanRunner(
                 Outcome.Failed("tuve un error: ${e.message ?: e.javaClass.simpleName}")
             }
             SpeedStats.step(label(steps[i]), startedAt)
+            state.app?.let { lastApp = it }
             AgentLog.add("PASO ${i + 1}: $outcome")
             when (outcome) {
                 is Outcome.Done -> if (outcome.said.isNotBlank()) done += outcome.said

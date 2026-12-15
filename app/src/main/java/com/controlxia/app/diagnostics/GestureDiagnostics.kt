@@ -41,6 +41,7 @@ object GestureDiagnostics {
             add("Sensor: ${WaveGestures.events} avisos${if (WaveGestures.lastEventAt > 0) ", el último hace ${(now - WaveGestures.lastEventAt) / 1000} s" else ""}")
             add(PowerStats.summary(now))
             add(SpeedStats.summary())
+            add(LiveStats.summary())
             add(ScreenSettle.status())
             add("")
             add("Registro (gestos):")

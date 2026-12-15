@@ -1,5 +1,6 @@
 package com.controlxia.app.actions
 
+import com.controlxia.app.service.XiaAccessibilityService
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -38,6 +39,7 @@ object Nodes {
     /** Toca el elemento (o el primer padre tocable); si no se puede, con un toque "con el dedo". */
     fun click(service: AccessibilityService, node: AccessibilityNodeInfo): Boolean {
         ScreenSettle.acted()
+        XiaAccessibilityService.noteOwnAction()
         var target: AccessibilityNodeInfo? = node
         while (target != null && !target.isClickable) target = target.parent
         if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true

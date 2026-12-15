@@ -121,6 +121,10 @@ class DirectCommandRunner(private val context: Context) {
             }
             DirectCommands.Help -> Reply(HELP)
             DirectCommands.ScreenAbout -> screenAbout()
+            is DirectCommands.LiveMode -> {
+                com.controlxia.app.service.WakeWordService.setLive(command.on)
+                Reply(if (command.on) LIVE_ON else LIVE_OFF)
+            }
             is DirectCommands.QuickTile -> {
                 val result = device.quickTile(command.name, command.on)
                 // No hay un botón así: puede ser otra cosa ("activá el modo oscuro de WhatsApp").
@@ -247,6 +251,9 @@ class DirectCommandRunner(private val context: Context) {
             DirectCommands.Setting.AIRPLANE to "Modo avión",
             DirectCommands.Setting.MOBILE_DATA to "Datos",
         )
+        const val LIVE_ON = "Modo en vivo. Ya no hace falta mi nombre: decime «abajo», «atrás», «tocá cinco» o «salí» para terminar."
+        const val LIVE_OFF = "Listo, salí del modo en vivo."
+
         const val SCREEN_ABOUT = "Sí, puedo manejar tu pantalla, y vas a ver mi dedo con mi nombre mostrando dónde toco. " +
             "Decime «mostrá los números» y después «tocá 5», o «tocá Guardar», «bajá», «volvé». " +
             "También hago pedidos de varios pasos, como «abrí Mercado Libre y buscá zapatillas»."
