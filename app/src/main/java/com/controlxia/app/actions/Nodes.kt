@@ -44,6 +44,16 @@ object Nodes {
         return Gestures.tap(service, node)
     }
 
+    /**
+     * Como [click], pero antes muestra el dedo de Beto yendo hasta el elemento
+     * ([ScreenCanvas.pointAt]); recién cuando llegó toca. Con el dedo apagado
+     * en los ajustes es igual que [click].
+     */
+    suspend fun tap(service: AccessibilityService, node: AccessibilityNodeInfo): Boolean {
+        ScreenCanvas.pointAt(service, node)
+        return click(service, node)
+    }
+
     /** Reemplaza el texto del campo. true si la app lo aceptó. */
     fun setText(field: AccessibilityNodeInfo, text: String): Boolean {
         ScreenSettle.acted()

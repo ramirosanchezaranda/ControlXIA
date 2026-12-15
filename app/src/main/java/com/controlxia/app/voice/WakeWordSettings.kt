@@ -127,6 +127,25 @@ class WakeWordSettings(context: Context) {
         get() = prefs.getFloat(KEY_SENS, 0.5f)
         set(value) = prefs.edit().putFloat(KEY_SENS, value.coerceIn(0f, 1f)).apply()
 
+    /**
+     * Qué tan lento se ve el dedo de Beto yendo hasta lo que va a tocar (el
+     * "mouse" del lienzo, [com.controlxia.app.actions.ScreenCanvas]). "Rápida" no
+     * lo muestra: toca directo, sin esperar.
+     */
+    var fingerSpeed: FingerSpeed
+        get() = runCatching { FingerSpeed.valueOf(prefs.getString(KEY_FINGER, null) ?: "") }.getOrDefault(FingerSpeed.NORMAL)
+        set(value) = prefs.edit().putString(KEY_FINGER, value.name).apply()
+
+    /** La lista de pasos en pantalla mientras hace un pedido de varios pasos. */
+    var showSteps: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_STEPS, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_STEPS, value).apply()
+
+    /** Lo que Beto dice, escrito abajo en pantalla (útil con ruido o en silencio). */
+    var writtenReplies: Boolean
+        get() = prefs.getBoolean(KEY_WRITTEN_REPLIES, false)
+        set(value) = prefs.edit().putBoolean(KEY_WRITTEN_REPLIES, value).apply()
+
     /** La palabra (o frase) que hay que decir para despertarlo. */
     fun spokenWakeWord(): String = wakeWord.ifBlank { agentName }
 
@@ -152,7 +171,22 @@ class WakeWordSettings(context: Context) {
         private const val KEY_WAKE_WORD = "wake_word"
         private const val KEY_SENS = "sensitivity"
         private const val KEY_LOCKED_CONTENT = "locked_content"
+        private const val KEY_FINGER = "finger_speed"
+        private const val KEY_SHOW_STEPS = "show_steps"
+        private const val KEY_WRITTEN_REPLIES = "written_replies"
     }
+}
+
+/** Cuánto tarda el dedo de Beto en llegar a lo que va a tocar. */
+enum class FingerSpeed(val label: String, val travelMs: Long, val ringMs: Long) {
+    QUIET("Tranquilo", 600, 320),
+    NORMAL("Normal", 250, 160),
+
+    /** Sin animación: toca directo. */
+    FAST("Sin dedo", 0, 0),
+    ;
+
+    val animated: Boolean get() = travelMs > 0
 }
 
 /** Lo privado (mensajes, notificaciones, llamadas) con el teléfono bloqueado. */

@@ -53,6 +53,13 @@ object DirectCommands {
     data object Help : Command
 
     /**
+     * "¿Podés controlar mi pantalla?" / "controlá el teléfono": no es una acción
+     * sino una pregunta sobre lo que sabe hacer. Se contesta acá (que sí, y cómo),
+     * sin mandarlo al modelo, que lo tomaba por algo "no soportado".
+     */
+    data object ScreenAbout : Command
+
+    /**
      * "Activá no molestar", "apagá la rotación automática": cualquier botón de
      * los ajustes rápidos por su nombre. Si no hay uno así, el pedido sigue de largo.
      */
@@ -259,6 +266,14 @@ object DirectCommands {
         // ("activá no molestar", "apagá la rotación automática").
         rule("(?:activa|activar|activame|prende|prender|prendeme|encende|encender) (?:el |la |los |las |modo |el modo )?(.+)") { m, _ -> QuickTile(m.groupValues[1], true) },
         rule("(?:desactiva|desactivar|desactivame|apaga|apagar|apagame) (?:el |la |los |las |modo |el modo )?(.+)") { m, _ -> QuickTile(m.groupValues[1], false) },
+
+        // ¿Controla la pantalla? ("podés controlar mi pantalla", "controlame el celu", "manejá el teléfono")
+        rule(
+            "(?:vos )?(?:(?:podes|puedes|sabes|sos capaz de|te animas a|te la rebuscas para) " +
+                "(?:controlar|manejar|usar|operar|tocar|mirar|ver|leer)|(?:controla|controlame|maneja|manejame|toma el control de|toma control de)) " +
+                "(?:me |mi |la |el |los |las |toda la |todo el |todo )?(?:pantalla|telefono|celular|cel|celu|movil|apps|aplicaciones)" +
+                "(?: (?:del|de mi) (?:telefono|celular|cel|celu))?(?: entera| completa)?",
+        ) { ScreenAbout },
 
         // Ayuda
         rule("(?:que (?:puedo|podes|se puede) (?:decir|hacer|pedir)|ayuda|comandos|que comandos hay|que sabes hacer)") { Help },

@@ -38,12 +38,14 @@ object Screenshots {
     suspend fun capture(context: Context, name: String = "captura"): Shot? {
         val service = XiaAccessibilityService.instance ?: return null
         return VoiceBridge.withoutOverlay {
-            delay(OVERLAY_GONE_MS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                take(service)?.let { bitmap -> save(context, bitmap, name) }
-            } else {
-                null
-            } ?: systemScreenshot(service)
+            ScreenCanvas.withoutCanvas {
+                delay(OVERLAY_GONE_MS)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    take(service)?.let { bitmap -> save(context, bitmap, name) }
+                } else {
+                    null
+                } ?: systemScreenshot(service)
+            }
         }
     }
 

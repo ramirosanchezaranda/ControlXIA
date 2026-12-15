@@ -243,7 +243,7 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 ## 12. Estado
 
 - [x] Fase 1 — Más rápido y medido (0.20.0) — hecha; falta que el usuario pruebe en el OPPO y complete la columna «antes» de §10
-- [ ] Fase 2 — El lienzo (0.21.0)
+- [x] Fase 2 — El lienzo (0.21.0) — hecha; falta probar en el OPPO cómo se ve y se comporta la ventana encima de ColorOS
 - [ ] Fase 3 — Modo en vivo (0.22.0)
 - [ ] Fase 4 — Modo enseñar (0.23.0)
 - [ ] Fase 5 — Recetas (0.24.0)
@@ -265,3 +265,16 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 - **Capturas de pantalla:** `PlanRunner.capture` espera la calma de la pantalla y suma 500 ms fijos antes de cada foto (antes 700 ms y 1.500 ms después de cada desplazamiento): las imágenes de los resultados cargan sin avisar a la accesibilidad.
 - **Medición:** `SpeedLog` (sin Android, con 6 pruebas) y `SpeedStats`; `CommandProcessor.process` abre y cierra el pedido, `PlanRunner` mide cada paso (líneas `VELOCIDAD paso…` y `VELOCIDAD pedido…` en el registro) y el diagnóstico agrega «Velocidad: …» y «Espera de pantalla: …». Se sumó a `GestureDiagnostics` sin renombrarlo.
 - **No se pudo probar en el teléfono** (sin dispositivo en la sesión): lo único comprobado es la lógica (`SettleDetectorTest`, 10 pruebas; `SpeedLogTest`, 6) y que compila con lint limpio. Lo primero que hay que mirar en un diagnóstico real es la línea «Espera de pantalla» y cuántas esperas fueron «pausas fijas».
+
+**Fase 2 (0.21.0)**
+
+- **El dedo fantasma está en `Nodes.tap`, no en `Gestures.tap`.** `Nodes.tap(service, node)` (suspend) llama a `ScreenCanvas.pointAt` y después a `click`; todas las apps (`WhatsAppUi`, `AppUi`, `ChatUi`, `DeviceControl`, `ScreenControl`, `ScreenNumbers`) pasaron de `Nodes.click` a `Nodes.tap`. `Gestures.tap` queda sin dedo: lo usan los gestos en el aire y no tienen que ir más lentos.
+- **El dedo es un mouse con nombre**, como pidió el usuario («un mouse similar al de Skydive»): puntero de flecha con una etiqueta con el nombre del asistente, un anillo que se achica al «apretar» y una onda al tocar. Colores del tema (acento oscuro de `auraColors`).
+- **`FingerSpeed`**: Tranquilo (600 ms de viaje + 320 de anillo) / Normal (250 + 160) / Sin dedo (0, no hay animación). El viaje se acorta si la distancia es corta (`CanvasLayout.travelMs`).
+- **Una sola ventana** `TYPE_ACCESSIBILITY_OVERLAY` (no tocable, sin foco) que se agrega cuando hay algo para dibujar y se saca sola cuando todo venció (`prune`). Se limpia al desconectarse la accesibilidad (`onUnbind`) y se esconde en las capturas (`Screenshots` y `DeviceControl.global` con `hideForShot`/`withoutCanvas`).
+- **Lista de pasos**: `StepTitles` (sin Android) pone títulos cortos a cada `TaskPlanner.Step`; `PlanRunner` la muestra solo si el plan tiene 2 pasos o más y marca el que falló.
+- **Subtítulos**: los escribe `WakeWordService.deliverReply` con el texto ya enmascarado (`shown`), así que con el teléfono bloqueado no sale nada privado. Solo si la app no está a la vista.
+- **«Ver cómo se ve»** en Ajustes → Asistente y activación → «En pantalla» corre `ScreenCanvas.demo()` (el dedo va a tres lugares y sale una lista).
+- **Arreglo del «controlar pantalla no está soportado»** (pedido del usuario con captura): la causa era que el prompt de `LlmPlanner` no sabía nada del control de pantalla y el modelo contestaba `cannot`. Dos arreglos: `DirectCommands.ScreenAbout` (respuesta local sin IA: «Sí. Mirá.» y la demo) y el prompt, que ahora conoce «mostrá los números / tocá N / mantené apretado N» y tiene prohibido decir que no está soportado.
+- **No se pudo probar en el teléfono**: queda sin comprobar cómo se ve la ventana en ColorOS (la barra de estado, el recorte de la cámara frontal, el teclado), si el anillo y la flecha se ven bien sobre fondos claros y cuánto pesa la animación en la batería. Lo comprobado: `CanvasLayoutTest` (17 pruebas), `StepTitlesTest` (7), las frases nuevas en `DirectCommandsTest` y el prompt en `LlmPlannerTest`; compila con lint sin errores.
+- **No se sumó captura Robolectric de la sección «En pantalla»** (el plan lo pedía): `ScreenshotTest` no entra a esa pantalla interna de ajustes y no vale la pena armar el recorrido solo para eso. Queda como pendiente chico.

@@ -9,6 +9,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
+import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.actions.ScreenNumbers
 import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.diagnostics.AgentLog
@@ -87,6 +88,7 @@ class XiaAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         runCatching { ScreenNumbers.hide() }
+        runCatching { ScreenCanvas.clear() }
         handler.removeCallbacks(contentOff)
         disconnected()
         return super.onUnbind(intent)

@@ -180,10 +180,10 @@ class ScreenControl(private val context: Context) {
 
     private fun missing(id: Int) = "No existe el elemento [$id]: leé la pantalla de nuevo con screen_read."
 
-    private fun click(node: AccessibilityNodeInfo): Boolean {
+    private suspend fun click(node: AccessibilityNodeInfo): Boolean {
         node.refresh()
         val service = XiaAccessibilityService.instance ?: return false
-        return Nodes.click(service, node)
+        return Nodes.tap(service, node)
     }
 
     private fun swipe(service: AccessibilityService, forward: Boolean): Boolean {

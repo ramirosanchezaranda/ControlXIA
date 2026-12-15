@@ -83,7 +83,7 @@ class AppUi(private val context: Context) {
         ScreenSettle.await(1_200)
         val row = Nodes.waitFor(service, app.pkg, 4_000) { root -> chatResult(root, chat) }
             ?: return@withContext fail("No encontré a «$chat» en ${app.label}.")
-        Nodes.click(service, row)
+        Nodes.tap(service, row)
         ScreenSettle.await(900)
         val field = Nodes.waitFor(service, app.pkg, 5_000) { root -> messageField(root) }
             ?: return@withContext fail("Abrí el chat en ${app.label} pero no encontré dónde escribir.")
@@ -91,7 +91,7 @@ class AppUi(private val context: Context) {
         ScreenSettle.await(500)
         val send = Nodes.waitFor(service, app.pkg, 3_000) { root -> sendButton(root) }
             ?: return@withContext fail("Escribí el mensaje en ${app.label} pero no encontré el botón de enviar: tocalo vos.")
-        Nodes.click(service, send)
+        Nodes.tap(service, send)
         AgentLog.add("APP mensaje enviado por ${app.label} a «$chat»")
         null
     }
@@ -109,12 +109,12 @@ class AppUi(private val context: Context) {
     /** El campo de búsqueda listo para escribir (tocando la lupa si hace falta). */
     private suspend fun openSearch(service: XiaAccessibilityService, pkg: String): AccessibilityNodeInfo? {
         Nodes.waitFor(service, pkg, 5_000) { root -> searchField(root) }?.let { field ->
-            Nodes.click(service, field)
+            Nodes.tap(service, field)
             ScreenSettle.await(500)
             return focusedEditable(service, pkg) ?: field
         }
         val button = Nodes.waitFor(service, pkg, 2_000) { root -> searchButton(root) } ?: return null
-        Nodes.click(service, button)
+        Nodes.tap(service, button)
         ScreenSettle.await(800)
         return Nodes.waitFor(service, pkg, 3_000) { root ->
             root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: searchField(root) ?: Nodes.firstEditable(root)
@@ -135,7 +135,7 @@ class AppUi(private val context: Context) {
         // Muchas apps buscan mientras escribís; si hay un botón "Buscar", tocarlo.
         service.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }
             ?.let { root -> Nodes.find(root) { !it.isEditable && it.isClickable && label(it).let { l -> l == "buscar" || l == "search" } } }
-            ?.let { Nodes.click(service, it) }
+            ?.let { Nodes.tap(service, it) }
     }
 
     /**
@@ -147,18 +147,18 @@ class AppUi(private val context: Context) {
         val opener = Nodes.waitFor(service, null, 3_000) { root ->
             Nodes.find(root) { !it.isEditable && SORT_OPEN.containsMatchIn(label(it)) && label(it).length <= 30 }
         } ?: return@withContext fail("No encontré cómo ordenar en esta app.")
-        Nodes.click(service, opener)
+        Nodes.tap(service, opener)
         ScreenSettle.await(1_000)
         val wanted = if (lowFirst) SORT_LOW else SORT_HIGH
         val option = Nodes.waitFor(service, null, 3_000) { root ->
             Nodes.find(root) { !it.isEditable && wanted.containsMatchIn(label(it)) }
         } ?: return@withContext fail("Abrí el orden pero no encontré la opción de precio.")
-        Nodes.click(service, option)
+        Nodes.tap(service, option)
         ScreenSettle.await(800)
         // Algunas apps piden confirmar ("Aplicar", "Ver resultados").
         service.rootInActiveWindow
             ?.let { root -> Nodes.find(root) { !it.isEditable && APPLY.containsMatchIn(label(it)) && label(it).length <= 30 } }
-            ?.let { Nodes.click(service, it) }
+            ?.let { Nodes.tap(service, it) }
         ScreenSettle.await(1_200)
         AgentLog.add("APP ordené por ${if (lowFirst) "menor" else "mayor"} precio")
         null

@@ -2,7 +2,7 @@
 
 Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
 
-Última actualización: versión **0.20.0** (versionCode 26), diciembre de 2026.
+Última actualización: versión **0.21.0** (versionCode 27), diciembre de 2026.
 
 ---
 
@@ -38,9 +38,10 @@ Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, c
   3. Commit, push.
   4. Zip del APK (`ControlXIA-X.Y.Z.apk` adentro) en la carpeta de entregas del scratchpad y mandarlo con SendUserFile.
   5. Responder en español: qué cambió, cómo usarlo, qué no se pudo probar (no hay teléfono en el entorno: todo se prueba con pruebas unitarias y capturas).
+  6. **Resumen técnico** al final de la respuesta (preferencia del usuario desde la 0.20.0, para todos sus proyectos): archivos y clases nuevos o tocados, funciones clave, cómo se organizó el código (lógica sin Android / Android / dónde se enchufa) y pruebas nuevas.
 - Entorno de compilación (contenedor):
   - SDK en `/root/android-sdk` (`local.properties` → `sdk.dir`), JDK 21.
-  - Maven Central a veces da 429: hay un init script en `~/.gradle/init.d/mirror.gradle` que usa `https://maven-central.storage-download.googleapis.com/maven2/`.
+  - Maven Central a veces da 429: hay un init script en `~/.gradle/init.d/mirror.gradle` que **reemplaza** `mavenCentral()` por `https://maven-central.storage-download.googleapis.com/maven2/` (si solo se agrega al final, Gradle prueba antes Maven Central y el 429 tumba el build). Se agrega con `settingsEvaluated`, porque el proyecto usa repositorios de `settings.gradle.kts`.
   - Firma debug en `~/.android/debug.keystore` (SHA-256 del certificado actual `e403b419…67453b`). Si el contenedor se reinicia se pierde y cambia la firma: avisar al usuario que hay que desinstalar e instalar.
   - Capturas de pantallas (Robolectric): `./gradlew testDebugUnitTest -Pscreenshots=true -Probolectric.repo=https://maven-central.storage-download.googleapis.com/maven2/ --tests "com.controlxia.app.ui.ScreenshotTest.<nombre>"` → `app/build/screenshots`. Las pantallas internas se envuelven en `OnBackground` para ver el fondo real.
   - Bloqueados en el sandbox: alphacephei.com, huggingface.co (el teléfono sí llega) y bajar PowerShell. storage.googleapis.com anda.
@@ -54,8 +55,8 @@ Detalle en `docs/ARCHITECTURE.md`. Paquetes en `app/src/main/java/com/controlxia
 
 | Paquete | Qué tiene |
 |---|---|
-| `brain/` | Entender y decidir: `TaskPlanner` (varios pasos sin IA), `DirectCommands`, `LocalSkills`, `LlmPlanner`, `MessageEdit` (corregir el mensaje de palabra), `Confirmation` (`PendingAction` con mensaje editable), `PlanRunner`, `CommandProcessor` (orquesta), `ToolRegistry` (herramientas), proveedores de LLM, `LocalNetwork`. |
-| `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), la espera de pantalla (`ScreenSettle` + `SettleDetector` sin Android), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
+| `brain/` | Entender y decidir: `TaskPlanner` (varios pasos sin IA), `DirectCommands`, `LocalSkills`, `LlmPlanner`, `MessageEdit` (corregir el mensaje de palabra), `Confirmation` (`PendingAction` con mensaje editable), `StepTitles`, `PlanRunner`, `CommandProcessor` (orquesta), `ToolRegistry` (herramientas), proveedores de LLM, `LocalNetwork`. |
+| `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), la espera de pantalla (`ScreenSettle` + `SettleDetector` sin Android), el lienzo (`ScreenCanvas` + `CanvasLayout` sin Android), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
 | `voice/` | Escuchar y hablar: `SpeechGate`, `WakePhraseDetector`, `VoskWakeWordEngine`, `AndroidSpeechToText` (con `ListenOptions`: pistas, "sí" rápido, aviso de listo), `SpeechHints`, `Speaker`, `Feedback`, señas (`HandSigns`, `AirGestures`, `HandMotion`, `FaceSigns`, `HandAnalyzer`), `WaveDetector`, `VoiceId`/`VoicePrint`, ajustes. |
 | `service/` | Segundo plano: `WakeWordService` (escucha y conversación), `HandsWatchService` (cámara de señas y videos), `WaveGestures` (proximidad), `GesturePause` (lo pausado por un gesto, compartido), `XiaAccessibilityService`, `ListeningPolicy`, receptores. |
 | `iot/` | La casa: `HomeCommands`/`HomeLinks` (sin Android), protocolo de teles Android (`Proto`, `AtvMessages`, `SelfSignedCert`, `AndroidTv`, `ClientIdentity`, `TvDiscovery`), compus (`PcProtocol`, `PcAgent`, `WakeOnLan`), `HomeDevices`, `HomeController`. |
@@ -114,6 +115,12 @@ Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pa
 - `A11yHealth`: detecta control de apps apagado (ColorOS) o trabado; aviso en Inicio, notificación (id 1004) y guía; con `WRITE_SECURE_SETTINGS` por adb se reprende solo.
 - "Copiar diagnóstico" (Ajustes → Asistente y activación): estado de servicios, cámara, sensor, consumo (`PowerStats`: % del tiempo que trabajó el reconocedor, con ruido de fondo, minutos de cámara y cuadros) y registro de MANOS/SALUDOS/GESTO/ACCESIBILIDAD y ESCUCHA (ruido de fondo).
 
+### 4.8 En pantalla: el lienzo (0.21)
+- **Dedo fantasma**: antes de tocar algo con accesibilidad (`Nodes.tap`), un puntero de mouse con el nombre del asistente se desliza hasta el botón, un anillo se achica y recién ahí toca. Ajuste «Velocidad del dedo»: Tranquilo / Normal / Sin dedo (`FingerSpeed`). No pasa en los gestos en el aire (`Gestures.tap`).
+- **Lista de pasos** en pedidos de 2 pasos o más (`StepTitles` + `PlanRunner`), tildándose; marca el que falló. **Subtítulos** de lo que dice Beto (opcional, enmascarados con el teléfono bloqueado).
+- `ScreenCanvas` es **una** ventana `TYPE_ACCESSIBILITY_OVERLAY` que no se puede tocar; se esconde en las capturas, vence sola y se limpia al desconectarse la accesibilidad. `CanvasLayout` (sin Android) decide dónde van los carteles y la lista.
+- «Podés controlar mi pantalla» (`DirectCommands.ScreenAbout`): contesta que sí y muestra el dedo; antes el modelo respondía «controlar pantalla no está soportado» porque el prompt no sabía del control de pantalla.
+
 ---
 
 ## 5. Batería (lo que hay y lo que se investigó)
@@ -126,7 +133,8 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 
 ## 6. Pendiente / ideas
 
-- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0. **Fase 1 hecha en 0.20.0** (esperas por avisos de pantalla + velocidad en el diagnóstico). Sigue la **fase 2: el lienzo** (0.21.0), y después modo en vivo, modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil, más una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0. **Fases 1 y 2 hechas** (0.20.0: esperas por avisos de pantalla + velocidad en el diagnóstico; 0.21.0: el lienzo). Sigue la **fase 3: modo en vivo** (0.22.0), y después modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil, más una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Probar 0.21.0 en el OPPO**: decir «podés controlar mi pantalla» (tiene que contestar que sí y mostrar el dedo yendo a tres lugares), «mostrá los números» → «tocá 5» (se ve el dedo antes del toque), un pedido de varios pasos (lista que se va tildando) y Ajustes → Asistente y activación → «En pantalla» (velocidad del dedo, lista de pasos, respuestas escritas). Mirar si la ventana se ve bien sobre ColorOS (barra de estado, cámara, teclado) y si la velocidad «Sin dedo» devuelve los tiempos de la 0.20. Pendiente chico: captura Robolectric de la sección «En pantalla».
 - **Probar 0.20.0 en el OPPO**: en "Copiar diagnóstico" mirar «Espera de pantalla: …» (si dice «pausas fijas», ColorOS no deja mandar avisos de contenido y la espera vuelve a ser la de antes) y «Velocidad: …»; correr el banco de pruebas de `PLAN_EN_VIVO.md` §10 (la columna «antes» pide la 0.19.0 con cronómetro).
 - Ver en un diagnóstico real de la 0.19: si la cámara frontal del OPPO acepta < 15 fps (línea "cámara prendida a N cuadros/s, en reposo M"), cuánto trabaja el reconocedor con la tele, y si ✋↑ se dispara solo en el bolsillo.
 - Ideas de batería no hechas: horario nocturno sin escuchar (opcional), girar el teléfono boca abajo para pausar/posponer (acelerómetro solo mientras suena algo).
@@ -151,3 +159,4 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 | 0.18.0 | ☝️/👇 para reels, ✊ pausa, sin palma |
 | 0.19.0 | Batería (compuerta con tele/música, cámara en reposo profundo, consumo en el diagnóstico); bloqueado: ✋↑ tapar y soltar para la música, ✊ que sigue lo pausado, pantalla que dura entre señas, espera al desbloqueo facial |
 | 0.20.0 | «Beto en vivo» fase 1: esperas por avisos de la pantalla en vez de pausas fijas, velocidad medida por pedido y paso en el diagnóstico, banco de pruebas de velocidad |
+| 0.21.0 | «Beto en vivo» fase 2, el lienzo: dedo fantasma (mouse con nombre) antes de cada toque, lista de pasos, subtítulos, ajustes «En pantalla»; «podés controlar mi pantalla» ya no dice que no está soportado |

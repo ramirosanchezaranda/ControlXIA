@@ -51,7 +51,7 @@ class WhatsAppUi(private val context: Context) {
 
         val search = Nodes.waitFor(service, pkg, 6_000) { findSearch(it, pkg) }
             ?: return@withContext failed("No encontré el buscador de WhatsApp.")
-        Nodes.click(service, search)
+        Nodes.tap(service, search)
 
         if (!typeSearch(service, pkg, name)) return@withContext failed("No pude escribir en el buscador de WhatsApp.")
         var result = Nodes.waitFor(service, pkg, 3_000) { findResult(it, pkg, name) }
@@ -69,7 +69,7 @@ class WhatsAppUi(private val context: Context) {
         }
         if (result == null) return@withContext failed("No encontré «$name» en WhatsApp.")
         val title = result.text?.toString()?.trim().orEmpty().ifBlank { name }
-        Nodes.click(service, result)
+        Nodes.tap(service, result)
 
         Nodes.waitFor(service, pkg, 4_000) { findEntry(it, pkg) }
             ?: return@withContext failed("Encontré «$title» pero no pude entrar al chat.")
@@ -101,7 +101,7 @@ class WhatsAppUi(private val context: Context) {
         ScreenSettle.await(500)
         val send = Nodes.waitFor(service, current, 2_000) { findSendButton(it, current) }
             ?: return@withContext fail("Escribí el mensaje pero no encontré el botón de enviar: tocalo vos.")
-        Nodes.click(service, send)
+        Nodes.tap(service, send)
         AgentLog.add("WHATSAPP enviado")
         null
     }
@@ -136,14 +136,14 @@ class WhatsAppUi(private val context: Context) {
                 // "Enviar a…": buscar el chat, marcarlo y tocar enviar.
                 val search = Nodes.waitFor(service, pkg, 6_000) { findSearch(it, pkg) }
                     ?: return@withContext fail("No encontré el buscador de «Enviar a» en WhatsApp.")
-                Nodes.click(service, search)
+                Nodes.tap(service, search)
                 if (!typeSearch(service, pkg, chatName)) return@withContext fail("No pude buscar «$chatName».")
                 val row = Nodes.waitFor(service, pkg, 3_000) { findResult(it, pkg, chatName) }
                     ?: Nodes.waitFor(service, pkg, 2_000) { root ->
                         closestResult(root, pkg, chatName)?.takeIf { it.second >= MIN_SIMILARITY }?.first
                     }
                     ?: return@withContext fail("No encontré «$chatName» para mandarle el audio.")
-                Nodes.click(service, row)
+                Nodes.tap(service, row)
                 ScreenSettle.await(600)
             }
             // El botón de enviar, y si WhatsApp pregunta "¿Enviar audio a…?", confirmar.
@@ -155,11 +155,11 @@ class WhatsAppUi(private val context: Context) {
                 if (root != null && root.packageName?.toString() == pkg) {
                     val button = findSendButton(root, pkg) ?: findDialogButton(root)
                     if (button != null) {
-                        Nodes.click(service, button)
+                        Nodes.tap(service, button)
                         sent = true
                         ScreenSettle.await(800)
                         // Algunas versiones piden confirmar después del primer toque.
-                        service.rootInActiveWindow?.let { findDialogButton(it) }?.let { Nodes.click(service, it) }
+                        service.rootInActiveWindow?.let { findDialogButton(it) }?.let { Nodes.tap(service, it) }
                     }
                 }
                 if (!sent) ScreenSettle.pause(300, checkedAt)

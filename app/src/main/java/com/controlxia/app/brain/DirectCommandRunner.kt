@@ -7,12 +7,15 @@ import com.controlxia.app.actions.CameraControl
 import com.controlxia.app.actions.Contacts
 import com.controlxia.app.actions.DeviceControl
 import com.controlxia.app.actions.PhoneCalls
+import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.actions.ScreenNumbers
 import com.controlxia.app.actions.PrivateGate
 import com.controlxia.app.actions.UnlockGate
 import com.controlxia.app.brain.DirectCommands.CameraAction
 import com.controlxia.app.brain.DirectCommands.Command
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.service.XiaAccessibilityService
+import com.controlxia.app.voice.VoiceBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -117,6 +120,7 @@ class DirectCommandRunner(private val context: Context) {
                 if (result.startsWith("Abriendo")) Reply("", shown = result) else Reply(result)
             }
             DirectCommands.Help -> Reply(HELP)
+            DirectCommands.ScreenAbout -> screenAbout()
             is DirectCommands.QuickTile -> {
                 val result = device.quickTile(command.name, command.on)
                 // No hay un botón así: puede ser otra cosa ("activá el modo oscuro de WhatsApp").
@@ -143,6 +147,23 @@ class DirectCommandRunner(private val context: Context) {
     }
 
     /** Por qué hay que desbloquear para [command], o null si anda bloqueado (o no le importa). */
+    /** "¿Podés controlar mi pantalla?": si anda el control de apps, lo muestra (el dedo) y explica cómo usarlo; si no, cómo activarlo. */
+    private suspend fun screenAbout(): Reply {
+        if (XiaAccessibilityService.instance == null) {
+            return Reply(
+                if (XiaAccessibilityService.isEnabled(context)) {
+                    "Sí, pero el control de apps se está iniciando: probá de nuevo en un segundo."
+                } else {
+                    "Todavía no: me falta el permiso de accesibilidad. Activalo en ControlXIA, Sistema, Control de apps, " +
+                        "y ya puedo tocar, escribir y mover tu pantalla."
+                },
+            )
+        }
+        VoiceBridge.say("Sí. Mirá.")
+        ScreenCanvas.demo()
+        return Reply(SCREEN_ABOUT)
+    }
+
     private fun unlockReason(command: Command): String? = when (command) {
         is DirectCommands.Toggle, is DirectCommands.SettingsScreen -> "para cambiar los ajustes"
         DirectCommands.PreviousApp -> "para volver a la app anterior"
@@ -226,6 +247,10 @@ class DirectCommandRunner(private val context: Context) {
             DirectCommands.Setting.AIRPLANE to "Modo avión",
             DirectCommands.Setting.MOBILE_DATA to "Datos",
         )
+        const val SCREEN_ABOUT = "Sí, puedo manejar tu pantalla, y vas a ver mi dedo con mi nombre mostrando dónde toco. " +
+            "Decime «mostrá los números» y después «tocá 5», o «tocá Guardar», «bajá», «volvé». " +
+            "También hago pedidos de varios pasos, como «abrí Mercado Libre y buscá zapatillas»."
+
         const val HELP = "Sin internet para el modelo podés decir: mandale a Juan que llego tarde, " +
             "por Telegram también, mandale un audio a Juan, llamá a mamá, leeme los mensajes o las " +
             "notificaciones, respondele que sí, poné una alarma a las 7, apagá la alarma, temporizador de 5 minutos, " +

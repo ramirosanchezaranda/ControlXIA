@@ -22,6 +22,7 @@ import com.controlxia.app.brain.DirectCommands.Camera
 import com.controlxia.app.brain.DirectCommands.CameraAction
 import com.controlxia.app.brain.DirectCommands.StopVideoOrPause
 import com.controlxia.app.brain.DirectCommands.Help
+import com.controlxia.app.brain.DirectCommands.ScreenAbout
 import com.controlxia.app.brain.DirectCommands.OpenApp
 import com.controlxia.app.brain.DirectCommands.PreviousApp
 import com.controlxia.app.brain.DirectCommands.Edit
@@ -92,6 +93,10 @@ class DirectCommandsTest {
             "dale vuelta la cámara" to Camera(CameraAction.SWITCH),
             "abrí Instagram" to OpenApp("instagram"), "abrí mercado libre" to OpenApp("mercado libre"), "entrá a YouTube" to OpenApp("youtube"),
             "¿qué puedo decir?" to Help,
+            "¿podés controlar mi pantalla?" to ScreenAbout, "podés controlar mi pantalla" to ScreenAbout, "Beto, ¿podés manejar el teléfono?" to ScreenAbout,
+            "controlá mi pantalla" to ScreenAbout, "controlame el celu" to ScreenAbout, "¿sabés usar las aplicaciones?" to ScreenAbout,
+            "podés ver la pantalla del celular" to ScreenAbout, "tomá el control de mi teléfono" to ScreenAbout,
+            "controlá mi pantalla y abrí whatsapp" to null, "podés controlar el volumen" to null,
             "llamá a mamá" to Call("mama"), "Beto, llamá a Juan Pérez" to Call("juan perez"), "llamá al 11 5555 4444" to Call("11 5555 4444"),
             "atendé" to AnswerCall, "contestá la llamada" to AnswerCall, "colgá" to HangUp, "rechazá la llamada" to HangUp, "cortá la llamada" to HangUp,
             "llamá a Juan y decile que llego tarde" to null,

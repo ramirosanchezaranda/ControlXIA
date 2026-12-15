@@ -7,6 +7,7 @@ import com.controlxia.app.actions.ChatUi
 import com.controlxia.app.actions.Nodes
 import com.controlxia.app.actions.NotesStore
 import com.controlxia.app.actions.PrivateGate
+import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.actions.ScreenItems
 import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.actions.Screenshots
@@ -50,6 +51,9 @@ class PlanRunner(
         var written: String? = null
         val shots = mutableListOf<String>()
         val items = mutableListOf<ScreenItems.Item>()
+
+        /** Los nombres de los pasos para la lista en pantalla (vacía si el pedido es de un solo paso). */
+        var titles: List<String> = emptyList()
     }
 
     private sealed interface Outcome {
@@ -62,13 +66,16 @@ class PlanRunner(
         AgentLog.add("PLAN ${plan.steps.size} pasos: ${plan.steps.joinToString(" → ") { it.javaClass.simpleName }}")
         // Prende los avisos de la pantalla desde ya: el primer paso ya los usa para esperar.
         ScreenSettle.prime()
-        return runFrom(plan.steps, 0, State(), onProgress)
+        val state = State().also { it.titles = if (plan.steps.size >= 2) plan.steps.map(StepTitles::of) else emptyList() }
+        return runFrom(plan.steps, 0, state, onProgress)
     }
 
     private suspend fun runFrom(steps: List<Step>, start: Int, state: State, onProgress: (String) -> Unit): Result {
         val done = mutableListOf<String>()
         for (i in start until steps.size) {
             val startedAt = SpeedStats.nowMs()
+            // La lista de pasos en pantalla: este es el que está en marcha.
+            ScreenCanvas.checklist(state.titles, i)
             val outcome = try {
                 step(steps[i], state, onProgress)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -80,7 +87,10 @@ class PlanRunner(
             AgentLog.add("PASO ${i + 1}: $outcome")
             when (outcome) {
                 is Outcome.Done -> if (outcome.said.isNotBlank()) done += outcome.said
-                is Outcome.Failed -> return Result(summary(done, state, failure = outcome.reason))
+                is Outcome.Failed -> {
+                    ScreenCanvas.checklistEnd(state.titles, failedAt = i)
+                    return Result(summary(done, state, failure = outcome.reason))
+                }
                 is Outcome.Ask -> {
                     val continued = thenRest(outcome.action, steps, i, state, onProgress)
                     val before = if (done.isEmpty()) "" else summary(done, state) + " "
@@ -88,6 +98,7 @@ class PlanRunner(
                 }
             }
         }
+        ScreenCanvas.checklistEnd(state.titles)
         return Result(summary(done, state))
     }
 

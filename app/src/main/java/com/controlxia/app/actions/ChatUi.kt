@@ -29,7 +29,7 @@ object ChatUi {
         val service = XiaAccessibilityService.instance ?: return@withContext DeviceControl.NEEDS_A11Y
         val button = Nodes.waitFor(service, null, WAIT_MS) { root -> sendButton(root) }
             ?: return@withContext "Escribí el mensaje pero no encontré el botón de enviar: tocalo vos."
-        Nodes.click(service, button)
+        Nodes.tap(service, button)
         ScreenSettle.await(SETTLE_MS)
         null
     }

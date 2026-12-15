@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.diagnostics.GestureDiagnostics
 import com.controlxia.app.permissions.PermissionManager
 import com.controlxia.app.service.HandsWatchService
@@ -52,6 +53,7 @@ import com.controlxia.app.ui.components.TechTopBar
 import com.controlxia.app.ui.components.glass
 import com.controlxia.app.ui.theme.Accent
 import com.controlxia.app.ui.theme.Muted
+import com.controlxia.app.voice.FingerSpeed
 import com.controlxia.app.voice.GestureModel
 import com.controlxia.app.voice.LockedAccess
 import com.controlxia.app.voice.VoiceId
@@ -203,6 +205,9 @@ fun WakeWordSettingsScreen(onBack: () -> Unit) {
             }
 
             BatteryContent(settings)
+
+            SectionLabel("En pantalla")
+            OnScreenContent(settings)
 
             SectionLabel("Gestos con las manos")
             WaveContent(settings)
@@ -494,6 +499,76 @@ private fun GestureDiagnosticsButton() {
     }
 }
 
+
+/**
+ * El lienzo de Beto ([ScreenCanvas]): el dedo (un puntero con su nombre) que se
+ * ve yendo a lo que va a tocar, la lista de pasos y las respuestas escritas.
+ * "Ver cómo se ve" lo muestra sobre lo que haya en pantalla.
+ */
+@Composable
+private fun OnScreenContent(settings: WakeWordSettings) {
+    val scope = rememberCoroutineScope()
+    var speed by remember { mutableStateOf(settings.fingerSpeed) }
+    var steps by remember { mutableStateOf(settings.showSteps) }
+    var written by remember { mutableStateOf(settings.writtenReplies) }
+    var note by remember { mutableStateOf<String?>(null) }
+    val options = listOf(FingerSpeed.QUIET, FingerSpeed.NORMAL, FingerSpeed.FAST)
+
+    Text("El dedo de ${settings.agentName}", style = MaterialTheme.typography.titleSmall)
+    SegmentedControl(
+        options = options.map { it.label },
+        selected = options.indexOf(speed),
+        onSelect = {
+            speed = options[it]
+            settings.fingerSpeed = speed
+            ScreenCanvas.reloadSettings()
+        },
+    )
+    Text(
+        when (speed) {
+            FingerSpeed.QUIET -> "Un puntero con mi nombre se desliza despacio hasta lo que voy a tocar (medio segundo): " +
+                "así lo ves y podés frenarme diciendo «pará»."
+            FingerSpeed.NORMAL -> "Un puntero con mi nombre va hasta lo que voy a tocar y recién ahí toco. Se ve rápido, sin hacerte esperar."
+            FingerSpeed.FAST -> "No se ve el puntero: toco directo, sin esperar. Es lo más rápido."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = Muted,
+    )
+    SwitchRow(
+        title = "Lista de pasos",
+        detail = "En un pedido de varios pasos (por ejemplo, buscar, ordenar y guardar), una tarjeta con los pasos que se van tildando.",
+        checked = steps,
+        onChange = {
+            steps = it
+            settings.showSteps = it
+            ScreenCanvas.reloadSettings()
+        },
+    )
+    SwitchRow(
+        title = "Respuestas escritas en pantalla",
+        detail = "Lo que digo aparece también escrito abajo, sobre cualquier app. Sirve con ruido o en silencio. " +
+            "Con el teléfono bloqueado no muestra lo privado.",
+        checked = written,
+        onChange = {
+            written = it
+            settings.writtenReplies = it
+            ScreenCanvas.reloadSettings()
+        },
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            note ?: "Necesita el control de apps activado.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            modifier = Modifier.weight(1f),
+        )
+        TechButton("Ver cómo se ve", filled = false, onClick = {
+            scope.launch {
+                note = if (ScreenCanvas.demo()) null else "Para verlo, activá el control de apps (Permisos)."
+            }
+        })
+    }
+}
 
 /** Mensajes, notificaciones y llamadas con el teléfono bloqueado: no, con huella, con tu voz, o siempre. */
 @Composable

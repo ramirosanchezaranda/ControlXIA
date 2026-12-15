@@ -22,6 +22,7 @@ import com.controlxia.app.R
 import com.controlxia.app.XiaApplication
 import com.controlxia.app.actions.CameraControl
 import com.controlxia.app.actions.OwnAlarms
+import com.controlxia.app.actions.ScreenCanvas
 import com.controlxia.app.actions.UnlockGate
 import com.controlxia.app.brain.CommandProcessor
 import com.controlxia.app.brain.Confirmation
@@ -909,6 +910,8 @@ class WakeWordService : Service() {
         updateNotification(shown)
         AssistantState.update(AssistantState.Phase.REPLYING, shown)
         pill(reply)
+        // "Respuestas escritas en pantalla": lo que dice, abajo (nunca lo que se oculta con el teléfono bloqueado).
+        if (!appVisible && shown == reply) ScreenCanvas.caption(reply)
         // Reanudar cuando termine de hablar; con tope por si el TTS no avisa.
         main.removeCallbacks(resumeAfterReply)
         main.postDelayed(resumeAfterReply, estimatedSpeechMs(reply))

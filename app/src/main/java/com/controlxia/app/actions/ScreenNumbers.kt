@@ -71,11 +71,12 @@ object ScreenNumbers {
     private val refresh = Runnable { if (visible) show() }
 
     /** Toca el elemento [number]. null si salió bien. */
-    fun tap(number: Int, long: Boolean = false): String? {
+    suspend fun tap(number: Int, long: Boolean = false): String? {
         val service = XiaAccessibilityService.instance ?: return DeviceControl.NEEDS_A11Y
         val node = items.getOrNull(number - 1)
             ?: return if (items.isEmpty()) "Primero decí «mostrá los números»." else "No hay un $number en pantalla."
         node.refresh()
+        ScreenCanvas.pointAt(service, node)
         val ok = if (long) Gestures.longPress(service, node) else Nodes.click(service, node)
         AgentLog.add("NÚMEROS ${if (long) "mantener" else "tocar"} $number ${if (ok) "ok" else "falló"}")
         onScreenChanged()
@@ -86,10 +87,11 @@ object ScreenNumbers {
      * Toca lo que diga [label] ("Guardar", "Enviar", "Reels"): primero lo que
      * coincide exacto, después lo que empieza o contiene ese texto.
      */
-    fun tapLabel(label: String, long: Boolean = false): String? {
+    suspend fun tapLabel(label: String, long: Boolean = false): String? {
         val service = XiaAccessibilityService.instance ?: return DeviceControl.NEEDS_A11Y
         val node = findByLabel(label)
             ?: return "No veo «$label» en pantalla. Decí «mostrá los números» y elegí uno."
+        ScreenCanvas.pointAt(service, node)
         val ok = if (long) Gestures.longPress(service, node) else Nodes.click(service, node)
         AgentLog.add("TOCAR «$label» ${if (ok) "ok" else "falló"}")
         onScreenChanged()

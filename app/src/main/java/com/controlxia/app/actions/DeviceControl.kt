@@ -53,10 +53,12 @@ class DeviceControl(private val context: Context) {
         if (which == Global.SCREENSHOT) {
             // Que la píldora del asistente no salga en la captura.
             ListeningOverlay.hideAll()
+            ScreenCanvas.hideForShot(true)
             delay(600)
         }
         ScreenSettle.acted()
         val ok = service.performGlobalAction(which.action)
+        if (which == Global.SCREENSHOT) ScreenCanvas.showAgainAfter(1_500)
         AgentLog.add("TELÉFONO ${which.name} ${if (ok) "ok" else "falló"}")
         return if (ok) null else "No pude hacerlo."
     }
@@ -224,7 +226,7 @@ class DeviceControl(private val context: Context) {
         if (switch.isChecked == on) {
             AgentLog.add("TELÉFONO ${which.name} ya estaba ${if (on) "prendido" else "apagado"}")
         } else {
-            Nodes.click(service, switch)
+            Nodes.tap(service, switch)
             AgentLog.add("TELÉFONO ${which.name} → ${if (on) "prendido" else "apagado"}")
         }
         ScreenSettle.await(600)
@@ -297,7 +299,7 @@ class DeviceControl(private val context: Context) {
         if (state == on) {
             AgentLog.add("TELÉFONO «$name» ya estaba ${if (on) "activado" else "desactivado"}")
         } else {
-            Nodes.click(service, tile)
+            Nodes.tap(service, tile)
             AgentLog.add("TELÉFONO «$name» → ${if (on) "activado" else "desactivado"}")
         }
         ScreenSettle.await(500)

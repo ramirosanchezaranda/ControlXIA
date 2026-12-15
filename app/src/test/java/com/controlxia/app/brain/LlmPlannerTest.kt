@@ -42,4 +42,13 @@ class LlmPlannerTest {
             plan.steps,
         )
     }
+
+    @Test
+    fun promptKnowsTheScreenCanBeControlled() {
+        val prompt = LlmPlanner.systemPrompt("Beto", "lunes 10:00")
+        // El modelo contestaba que controlar la pantalla "no está soportado": ahora sabe que sí y con qué frases.
+        assertTrue(prompt.contains("mostrá los números"))
+        assertTrue(prompt.contains("Sí podés controlar la pantalla"))
+        assertTrue(prompt.contains("Nunca digas que controlar la pantalla no está soportado"))
+    }
 }

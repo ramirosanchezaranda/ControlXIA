@@ -33,8 +33,11 @@ object LlmPlanner {
         mandale a <contacto> que <texto> · mandale a <contacto> por <telegram|sms|instagram> que <texto> ·
         llamá a <contacto> · leeme los mensajes · leeme las notificaciones · poné una alarma a las <hora> ·
         temporizador de <n> minutos · agendá <evento> el <día> a las <hora> · subí el volumen · bajá el volumen ·
-        prendé la linterna · apagá el wifi · tocá <botón> · bajá · subí · volvé · inicio · sacá una foto ·
-        abrí los reels · llevame a <lugar> · pausá · siguiente canción.
+        prendé la linterna · apagá el wifi · mostrá los números · tocá <n> · mantené apretado <n> · tocá <botón> ·
+        bajá · subí · volvé · inicio · sacá una foto · abrí los reels · llevame a <lugar> · pausá · siguiente canción.
+        Sí podés controlar la pantalla, el teléfono y las apps: tocás, escribís, bajás y volvés con esas frases. Si te preguntan si podés
+        controlarla, respondé que sí con {"answer":"Sí: decime «mostrá los números» y «tocá 5», o «tocá Guardar», «bajá», «volvé»."}.
+        Nunca digas que controlar la pantalla no está soportado.
         Si no se puede con esas frases: {"cannot":"qué parte no se puede, en pocas palabras"}.
         Nunca agregues pasos que el usuario no pidió. Nunca compres ni pagues.
     """.trimIndent()
