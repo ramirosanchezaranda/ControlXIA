@@ -125,6 +125,7 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 
 ## 6. Pendiente / ideas
 
+- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0 (velocidad medida, lienzo en pantalla, modo en vivo, modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil) + una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
 - Ver en un diagnóstico real de la 0.19: si la cámara frontal del OPPO acepta < 15 fps (línea "cámara prendida a N cuadros/s, en reposo M"), cuánto trabaja el reconocedor con la tele, y si ✋↑ se dispara solo en el bolsillo.
 - Ideas de batería no hechas: horario nocturno sin escuchar (opcional), girar el teléfono boca abajo para pausar/posponer (acelerómetro solo mientras suena algo).
 - Probar en el teléfono: vinculación de teles, script de Windows (no se pudo correr), gesto del video, nuevas señas con el dedo.

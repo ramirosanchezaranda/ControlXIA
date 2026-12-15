@@ -7,3 +7,4 @@ Asistente de voz para Android en español rioplatense. **Leé primero [docs/PRD.
 - Entregar: subir `versionCode`/`versionName`, commit, push, zip del APK arm64 y mandarlo; responder en español.
 - Nunca commitear secretos (`keystore.properties`, `*.jks`) ni identificadores de modelos.
 - Al terminar una versión, actualizar `docs/PRD.md` (estado, historial, pendientes).
+- Lo próximo es el plan **«Beto en vivo»**: [docs/PLAN_EN_VIVO.md](docs/PLAN_EN_VIVO.md). Una fase por versión, en orden; tildar la fase y anotar cambios al plan ahí mismo.
