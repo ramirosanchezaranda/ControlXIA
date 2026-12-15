@@ -214,7 +214,7 @@ Skydive usa un modelo que recibe video y audio a la vez. Hay APIs públicas de v
 
 ## 10. Banco de pruebas de velocidad (para el usuario, en el OPPO)
 
-Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" (línea de velocidad). Columna "antes" con 0.19.0 (cronómetro a mano si no hay diagnóstico) y "después" con cada versión.
+Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" (línea «Velocidad: último pedido…»; el primer dato es el total del pedido). La 0.19.0 no tiene esa línea: la columna «antes» se completa con cronómetro a mano en la 0.19.0 (si ya se instaló la 0.20.0, esa columna ya no se puede medir; sirve de referencia que las pausas fijas de antes sumaban 0,7 s por paso de un pedido de varios pasos, 1,2 s después de cada toque o escritura y 2,5 s después de una búsqueda). «Después» se anota con cada versión.
 
 | # | Pedido | Antes | Después |
 |---|---|---|---|
@@ -242,7 +242,7 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 
 ## 12. Estado
 
-- [ ] Fase 1 — Más rápido y medido (0.20.0)
+- [x] Fase 1 — Más rápido y medido (0.20.0) — hecha; falta que el usuario pruebe en el OPPO y complete la columna «antes» de §10
 - [ ] Fase 2 — El lienzo (0.21.0)
 - [ ] Fase 3 — Modo en vivo (0.22.0)
 - [ ] Fase 4 — Modo enseñar (0.23.0)
@@ -253,3 +253,15 @@ Correr cada pedido 3 veces y anotar el tiempo que muestra "Copiar diagnóstico" 
 ### Cambios al plan durante la implementación
 
 (Anotar acá lo que se adaptó y por qué.)
+
+**Fase 1 (0.20.0)**
+
+- **Sin mínimo de 120 ms; hay un «silencio» de 400 ms.** `SettleDetector(quietMs = 250, idleMs = 400, maxMs)`: si después de una acción no llega ningún aviso, se espera 400 ms y se da por hecho que no cambió nada (abrir una pantalla puede tardar cientos de ms en avisar, 120 era arriesgado). Con avisos, se espera 250 ms sin avisos nuevos. Con `acted = false` (no hubo acción: la lectura de pantalla de `screen_read`) una pantalla quieta no espera nada.
+- **El tope de cada espera es la pausa fija de antes** (mínimo 400 ms), no 2,5 s: con un video o una animación que no para, nunca es más lenta que la 0.19. `ScreenSettle.await(fallbackMs)`; para las listas que cargan de a golpes, `awaitLoad` (700 ms de calma, tope 2,5 s).
+- **Avisos de contenido solo mientras hacen falta.** `XiaAccessibilityService.watchContent()` agrega `TYPE_WINDOW_CONTENT_CHANGED` y baja `notificationTimeout` a 60 ms (el normal es 200: con 200 ms los avisos del mismo tipo se juntan y los 250 ms de calma no alcanzaban), y los apaga solos 8 s después de la última acción. Si el sistema no deja cambiar la configuración, se reintenta a los 60 s y mientras tanto se usan las pausas fijas.
+- **Plan B por si ColorOS no manda avisos:** 8 acciones seguidas sin ningún aviso → pausas fijas por 10 min, con la línea `ESPERA no llegan avisos de la pantalla…` en el registro. El diagnóstico dice cuál de los dos modos está activo («Espera de pantalla: por avisos / pausas fijas»).
+- **`Nodes.waitFor`, la espera de `DeviceControl` y el bucle de enviar audio** revisan la pantalla apenas llega un aviso (`ScreenSettle.pause`, nunca más seguido que cada 80 ms) y siguen con su `pollMs` como respaldo.
+- **Quedan fijas a propósito:** los 600 ms para esconder la píldora antes de una captura de pantalla del sistema, los 350 ms entre los dos toques de «recientes», la espera de 6 s al abrir una app si no hay accesibilidad, y los sondeos de `UnlockGate`, `Screenshots`, `AlarmActions`, `MessageSender` y `CalendarActions` (no son acciones sobre otra app).
+- **Capturas de pantalla:** `PlanRunner.capture` espera la calma de la pantalla y suma 500 ms fijos antes de cada foto (antes 700 ms y 1.500 ms después de cada desplazamiento): las imágenes de los resultados cargan sin avisar a la accesibilidad.
+- **Medición:** `SpeedLog` (sin Android, con 6 pruebas) y `SpeedStats`; `CommandProcessor.process` abre y cierra el pedido, `PlanRunner` mide cada paso (líneas `VELOCIDAD paso…` y `VELOCIDAD pedido…` en el registro) y el diagnóstico agrega «Velocidad: …» y «Espera de pantalla: …». Se sumó a `GestureDiagnostics` sin renombrarlo.
+- **No se pudo probar en el teléfono** (sin dispositivo en la sesión): lo único comprobado es la lógica (`SettleDetectorTest`, 10 pruebas; `SpeedLogTest`, 6) y que compila con lint limpio. Lo primero que hay que mirar en un diagnóstico real es la línea «Espera de pantalla» y cuántas esperas fueron «pausas fijas».

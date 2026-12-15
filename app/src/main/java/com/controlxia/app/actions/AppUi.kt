@@ -8,7 +8,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.controlxia.app.diagnostics.AgentLog
 import com.controlxia.app.service.XiaAccessibilityService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,7 +29,7 @@ class AppUi(private val context: Context) {
         val field = openSearch(service, app.pkg)
             ?: return@withContext fail("Abrí ${app.label} pero no encontré su buscador. Decí «mostrá los números» para elegirlo vos.")
         Nodes.setText(field, query)
-        delay(400)
+        ScreenSettle.await(400)
         submit(service, app.pkg, field)
         AgentLog.add("APP busqué «$query» en ${app.label}")
         "Busqué «$query» en ${app.label}."
@@ -46,7 +45,7 @@ class AppUi(private val context: Context) {
         if (found == null) {
             // Puede estar más abajo.
             DeviceControl(context).scroll(DeviceControl.Direction.DOWN)
-            delay(700)
+            ScreenSettle.await(700)
             found = Nodes.waitFor(service, app.pkg, 1_500) { ScreenNumbers.findByLabel(label) }
         }
         if (found == null) return@withContext fail("Abrí ${app.label} pero no encontré «$label».")
@@ -81,15 +80,15 @@ class AppUi(private val context: Context) {
         val search = openSearch(service, app.pkg)
             ?: return@withContext fail("Abrí ${app.label} pero no encontré dónde buscar el chat.")
         Nodes.setText(search, chat)
-        delay(1_200)
+        ScreenSettle.await(1_200)
         val row = Nodes.waitFor(service, app.pkg, 4_000) { root -> chatResult(root, chat) }
             ?: return@withContext fail("No encontré a «$chat» en ${app.label}.")
         Nodes.click(service, row)
-        delay(900)
+        ScreenSettle.await(900)
         val field = Nodes.waitFor(service, app.pkg, 5_000) { root -> messageField(root) }
             ?: return@withContext fail("Abrí el chat en ${app.label} pero no encontré dónde escribir.")
         Nodes.setText(field, text)
-        delay(500)
+        ScreenSettle.await(500)
         val send = Nodes.waitFor(service, app.pkg, 3_000) { root -> sendButton(root) }
             ?: return@withContext fail("Escribí el mensaje en ${app.label} pero no encontré el botón de enviar: tocalo vos.")
         Nodes.click(service, send)
@@ -111,12 +110,12 @@ class AppUi(private val context: Context) {
     private suspend fun openSearch(service: XiaAccessibilityService, pkg: String): AccessibilityNodeInfo? {
         Nodes.waitFor(service, pkg, 5_000) { root -> searchField(root) }?.let { field ->
             Nodes.click(service, field)
-            delay(500)
+            ScreenSettle.await(500)
             return focusedEditable(service, pkg) ?: field
         }
         val button = Nodes.waitFor(service, pkg, 2_000) { root -> searchButton(root) } ?: return null
         Nodes.click(service, button)
-        delay(800)
+        ScreenSettle.await(800)
         return Nodes.waitFor(service, pkg, 3_000) { root ->
             root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: searchField(root) ?: Nodes.firstEditable(root)
         }
@@ -149,18 +148,18 @@ class AppUi(private val context: Context) {
             Nodes.find(root) { !it.isEditable && SORT_OPEN.containsMatchIn(label(it)) && label(it).length <= 30 }
         } ?: return@withContext fail("No encontré cómo ordenar en esta app.")
         Nodes.click(service, opener)
-        delay(1_000)
+        ScreenSettle.await(1_000)
         val wanted = if (lowFirst) SORT_LOW else SORT_HIGH
         val option = Nodes.waitFor(service, null, 3_000) { root ->
             Nodes.find(root) { !it.isEditable && wanted.containsMatchIn(label(it)) }
         } ?: return@withContext fail("Abrí el orden pero no encontré la opción de precio.")
         Nodes.click(service, option)
-        delay(800)
+        ScreenSettle.await(800)
         // Algunas apps piden confirmar ("Aplicar", "Ver resultados").
         service.rootInActiveWindow
             ?.let { root -> Nodes.find(root) { !it.isEditable && APPLY.containsMatchIn(label(it)) && label(it).length <= 30 } }
             ?.let { Nodes.click(service, it) }
-        delay(1_200)
+        ScreenSettle.await(1_200)
         AgentLog.add("APP ordené por ${if (lowFirst) "menor" else "mayor"} precio")
         null
     }

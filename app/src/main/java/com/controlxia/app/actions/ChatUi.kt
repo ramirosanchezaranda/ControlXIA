@@ -3,7 +3,6 @@ package com.controlxia.app.actions
 import android.view.accessibility.AccessibilityNodeInfo
 import com.controlxia.app.service.XiaAccessibilityService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import java.util.Locale
@@ -21,7 +20,7 @@ object ChatUi {
         val field = Nodes.waitFor(service, null, WAIT_MS) { root -> messageField(root) }
             ?: return@withContext "No encontré dónde escribir en el chat."
         if (!Nodes.setText(field, text)) return@withContext "No pude escribir en el chat."
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         null
     }
 
@@ -31,7 +30,7 @@ object ChatUi {
         val button = Nodes.waitFor(service, null, WAIT_MS) { root -> sendButton(root) }
             ?: return@withContext "Escribí el mensaje pero no encontré el botón de enviar: tocalo vos."
         Nodes.click(service, button)
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         null
     }
 

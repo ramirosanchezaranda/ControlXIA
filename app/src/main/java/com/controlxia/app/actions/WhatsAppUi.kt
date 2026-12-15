@@ -7,7 +7,6 @@ import com.controlxia.app.diagnostics.AgentLog
 import com.controlxia.app.permissions.PermissionManager
 import com.controlxia.app.service.XiaAccessibilityService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import java.util.Locale
@@ -99,7 +98,7 @@ class WhatsAppUi(private val context: Context) {
         val entry = Nodes.waitFor(service, current, 2_000) { findEntry(it, current) }
             ?: return@withContext fail("No encontré dónde escribir en el chat.")
         Nodes.setText(entry, text)
-        delay(500)
+        ScreenSettle.await(500)
         val send = Nodes.waitFor(service, current, 2_000) { findSendButton(it, current) }
             ?: return@withContext fail("Escribí el mensaje pero no encontré el botón de enviar: tocalo vos.")
         Nodes.click(service, send)
@@ -145,24 +144,25 @@ class WhatsAppUi(private val context: Context) {
                     }
                     ?: return@withContext fail("No encontré «$chatName» para mandarle el audio.")
                 Nodes.click(service, row)
-                delay(600)
+                ScreenSettle.await(600)
             }
             // El botón de enviar, y si WhatsApp pregunta "¿Enviar audio a…?", confirmar.
             val deadline = System.currentTimeMillis() + 8_000
             var sent = false
             while (System.currentTimeMillis() < deadline && !sent) {
+                val checkedAt = ScreenSettle.clock()
                 val root = service.rootInActiveWindow
                 if (root != null && root.packageName?.toString() == pkg) {
                     val button = findSendButton(root, pkg) ?: findDialogButton(root)
                     if (button != null) {
                         Nodes.click(service, button)
                         sent = true
-                        delay(800)
+                        ScreenSettle.await(800)
                         // Algunas versiones piden confirmar después del primer toque.
                         service.rootInActiveWindow?.let { findDialogButton(it) }?.let { Nodes.click(service, it) }
                     }
                 }
-                if (!sent) delay(300)
+                if (!sent) ScreenSettle.pause(300, checkedAt)
             }
             if (!sent) return@withContext fail("Dejé el audio listo en WhatsApp, pero no encontré el botón de enviar: tocalo vos.")
             AgentLog.add("WHATSAPP audio enviado")
@@ -229,7 +229,7 @@ class WhatsAppUi(private val context: Context) {
             root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: Nodes.firstEditable(root)
         } ?: return false
         Nodes.setText(field, query)
-        delay(1_000)
+        ScreenSettle.await(1_000)
         return true
     }
 

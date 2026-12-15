@@ -5,6 +5,7 @@ import com.controlxia.app.actions.MessageStore
 import com.controlxia.app.actions.PrivateGate
 import com.controlxia.app.actions.ScreenNumbers
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.SpeedStats
 import com.controlxia.app.iot.HomeController
 import com.controlxia.app.voice.ConfirmState
 import com.controlxia.app.voice.SpeechHints
@@ -92,6 +93,15 @@ class CommandProcessor(context: Context) {
      * Nunca lanza: los errores se traducen a una frase para el usuario.
      */
     suspend fun process(command: String, onProgress: (String) -> Unit = {}): Reply {
+        SpeedStats.begin(command)
+        try {
+            return handle(command, onProgress)
+        } finally {
+            SpeedStats.end()
+        }
+    }
+
+    private suspend fun handle(command: String, onProgress: (String) -> Unit): Reply {
         AgentLog.add("PEDIDO «$command»")
         if (StopWords.isStop(command, WakeWordSettings(appContext).agentName)) {
             val hadPending = pending != null

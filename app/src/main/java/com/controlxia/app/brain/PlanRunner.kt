@@ -8,10 +8,12 @@ import com.controlxia.app.actions.Nodes
 import com.controlxia.app.actions.NotesStore
 import com.controlxia.app.actions.PrivateGate
 import com.controlxia.app.actions.ScreenItems
+import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.actions.Screenshots
 import com.controlxia.app.actions.UnlockGate
 import com.controlxia.app.brain.TaskPlanner.Step
 import com.controlxia.app.diagnostics.AgentLog
+import com.controlxia.app.diagnostics.SpeedStats
 import com.controlxia.app.service.XiaAccessibilityService
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
@@ -58,12 +60,15 @@ class PlanRunner(
 
     suspend fun run(plan: TaskPlanner.Plan, onProgress: (String) -> Unit): Result {
         AgentLog.add("PLAN ${plan.steps.size} pasos: ${plan.steps.joinToString(" → ") { it.javaClass.simpleName }}")
+        // Prende los avisos de la pantalla desde ya: el primer paso ya los usa para esperar.
+        ScreenSettle.prime()
         return runFrom(plan.steps, 0, State(), onProgress)
     }
 
     private suspend fun runFrom(steps: List<Step>, start: Int, state: State, onProgress: (String) -> Unit): Result {
         val done = mutableListOf<String>()
         for (i in start until steps.size) {
+            val startedAt = SpeedStats.nowMs()
             val outcome = try {
                 step(steps[i], state, onProgress)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -71,6 +76,7 @@ class PlanRunner(
             } catch (e: Exception) {
                 Outcome.Failed("tuve un error: ${e.message ?: e.javaClass.simpleName}")
             }
+            SpeedStats.step(label(steps[i]), startedAt)
             AgentLog.add("PASO ${i + 1}: $outcome")
             when (outcome) {
                 is Outcome.Done -> if (outcome.said.isNotBlank()) done += outcome.said
@@ -83,6 +89,15 @@ class PlanRunner(
             }
         }
         return Result(summary(done, state))
+    }
+
+    /** Cómo se nombra un paso en el registro de velocidad. */
+    private fun label(step: Step): String = when (step) {
+        is Step.Search -> "buscar «${step.query}» en ${step.app}"
+        is Step.OpenChat -> "abrir el chat de ${step.name}"
+        is Step.Direct -> step.command.javaClass.simpleName
+        is Step.Skill -> step.skill.javaClass.simpleName
+        else -> step.javaClass.simpleName
     }
 
     /** Después del "sí": lo confirmado y el resto del pedido (también si el mensaje se corrigió antes). */
@@ -139,7 +154,7 @@ class PlanRunner(
         val reply = direct.run(command) ?: return Outcome.Failed("no pude hacer «${command.javaClass.simpleName}»")
         val text = reply.text.ifBlank { reply.shown.orEmpty() }
         if (failed(text)) return Outcome.Failed(lower(text))
-        delay(STEP_SETTLE_MS)
+        ScreenSettle.await(STEP_SETTLE_MS)
         return Outcome.Done(lower(text.trimEnd('.')))
     }
 
@@ -170,13 +185,13 @@ class PlanRunner(
                 state.query = args.str("query")
                 state.deepSearch = name == "search_in_app"
                 state.sort = args.str("sort")
-                delay(RESULTS_SETTLE_MS)
+                ScreenSettle.awaitLoad(RESULTS_SETTLE_MS)
             }
             "whatsapp_open_chat" -> {
                 state.app = "whatsapp"
                 state.chat = args.str("name")
             }
-            else -> delay(STEP_SETTLE_MS)
+            else -> ScreenSettle.await(STEP_SETTLE_MS)
         }
         return Outcome.Done(lower(outcome.text.lineSequence().first().trimEnd('.')))
     }
@@ -213,7 +228,7 @@ class PlanRunner(
             ).text
             if (failed(text)) return Outcome.Failed(lower(text))
             state.sort = order
-            delay(RESULTS_SETTLE_MS)
+            ScreenSettle.awaitLoad(RESULTS_SETTLE_MS)
             return Outcome.Done("ordené${sortSaid(order)}")
         }
         if (!UnlockGate.unlock(context, "para ordenar")) return Outcome.Failed(UnlockGate.NOT_UNLOCKED)
@@ -232,8 +247,10 @@ class PlanRunner(
                 root.takeIf { ScreenItems.extract(ScreenItems.texts(it), 1).isNotEmpty() }
             }
         } else {
-            delay(STEP_SETTLE_MS)
+            ScreenSettle.await(STEP_SETTLE_MS, acted = false)
         }
+        // Las imágenes cargan sin avisar a la accesibilidad: un respiro corto antes de la foto.
+        delay(IMAGES_MS)
         var shots = 0
         repeat(MAX_SHOTS) { round ->
             val shot = Screenshots.capture(context, state.query ?: "captura")
@@ -246,7 +263,8 @@ class PlanRunner(
             if (state.items.size >= items || round == MAX_SHOTS - 1) return Outcome.Done(captureSaid(shots, items, state))
             // Faltan productos: bajar y sacar otra.
             registry.execute("screen_scroll", buildJsonObject { put("direction", "down") })
-            delay(SCROLL_SETTLE_MS)
+            ScreenSettle.await(SCROLL_SETTLE_MS, acted = false)
+            delay(IMAGES_MS)
         }
         return Outcome.Done(captureSaid(shots, items, state))
     }
@@ -286,7 +304,7 @@ class PlanRunner(
         if (outcome is Outcome.Done) {
             state.chat = name
             state.app = "whatsapp"
-            delay(STEP_SETTLE_MS)
+            ScreenSettle.await(STEP_SETTLE_MS)
         }
         return outcome
     }
@@ -334,7 +352,7 @@ class PlanRunner(
             return
         }
         Nodes.waitFor(service, pkg, APP_OPEN_MS) { it }
-        delay(STEP_SETTLE_MS)
+        ScreenSettle.await(STEP_SETTLE_MS)
     }
 
     private fun summary(done: List<String>, state: State, failure: String? = null): String {
@@ -401,6 +419,9 @@ class PlanRunner(
         private const val APP_OPEN_MS = 6_000L
         private const val LOAD_WAIT_MS = 8_000L
         private const val SCROLL_SETTLE_MS = 1_500L
+
+        /** Respiro antes de sacar una captura: las imágenes de los resultados cargan sin avisar. */
+        private const val IMAGES_MS = 500L
         private const val MAX_SHOTS = 3
         private const val MAX_NOTE_LINES = 60
     }

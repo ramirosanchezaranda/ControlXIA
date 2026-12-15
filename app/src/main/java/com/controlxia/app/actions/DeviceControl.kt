@@ -55,6 +55,7 @@ class DeviceControl(private val context: Context) {
             ListeningOverlay.hideAll()
             delay(600)
         }
+        ScreenSettle.acted()
         val ok = service.performGlobalAction(which.action)
         AgentLog.add("TELÉFONO ${which.name} ${if (ok) "ok" else "falló"}")
         return if (ok) null else "No pude hacerlo."
@@ -68,6 +69,7 @@ class DeviceControl(private val context: Context) {
      */
     suspend fun scroll(direction: Direction): String? = withContext(Dispatchers.Default) {
         val service = XiaAccessibilityService.instance ?: return@withContext NEEDS_A11Y
+        ScreenSettle.acted()
         val metrics = context.resources.displayMetrics
         val w = metrics.widthPixels.toFloat()
         val h = metrics.heightPixels.toFloat()
@@ -225,7 +227,7 @@ class DeviceControl(private val context: Context) {
             Nodes.click(service, switch)
             AgentLog.add("TELÉFONO ${which.name} → ${if (on) "prendido" else "apagado"}")
         }
-        delay(600)
+        ScreenSettle.await(600)
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         null
     }
@@ -236,6 +238,7 @@ class DeviceControl(private val context: Context) {
      */
     suspend fun brightness(percent: Int): String? = withContext(Dispatchers.Default) {
         val service = XiaAccessibilityService.instance ?: return@withContext NEEDS_A11Y
+        ScreenSettle.acted()
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
         val slider = waitFor(3_000) { root -> findSlider(root) }
         if (slider == null) {
@@ -247,8 +250,9 @@ class DeviceControl(private val context: Context) {
         val args = Bundle().apply {
             putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value)
         }
+        ScreenSettle.acted()
         val ok = slider.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id, args)
-        delay(500)
+        ScreenSettle.await(500)
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         if (ok) null else "No pude mover la barra de brillo."
     }
@@ -272,16 +276,18 @@ class DeviceControl(private val context: Context) {
         val service = XiaAccessibilityService.instance ?: return@withContext NEEDS_A11Y
         val wanted = normalize(name).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
         if (wanted.length < 3) return@withContext TILE_NOT_FOUND
+        ScreenSettle.acted()
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
-        delay(700)
+        ScreenSettle.await(700)
         var tile: AccessibilityNodeInfo? = null
         // Los ajustes rápidos pueden tener varias páginas: se miran hasta tres.
         for (page in 0 until 3) {
             tile = waitFor(1_200) { root -> findTile(root, wanted) }
             if (tile != null) break
             val metrics = context.resources.displayMetrics
+            ScreenSettle.acted()
             Gestures.swipe(service, metrics.widthPixels * 0.85f, metrics.heightPixels * 0.3f, metrics.widthPixels * 0.15f, metrics.heightPixels * 0.3f, 250)
-            delay(500)
+            ScreenSettle.await(500)
         }
         if (tile == null) {
             closeShade(service)
@@ -294,7 +300,7 @@ class DeviceControl(private val context: Context) {
             Nodes.click(service, tile)
             AgentLog.add("TELÉFONO «$name» → ${if (on) "activado" else "desactivado"}")
         }
-        delay(500)
+        ScreenSettle.await(500)
         closeShade(service)
         null
     }
@@ -399,10 +405,11 @@ class DeviceControl(private val context: Context) {
     ): AccessibilityNodeInfo? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            val checkedAt = ScreenSettle.clock()
             val roots = XiaAccessibilityService.instance?.windows?.mapNotNull { it.root }.orEmpty() +
                 listOfNotNull(XiaAccessibilityService.instance?.rootInActiveWindow)
             roots.firstNotNullOfOrNull(find)?.let { return it }
-            delay(250)
+            ScreenSettle.pause(250, checkedAt)
         }
         return null
     }

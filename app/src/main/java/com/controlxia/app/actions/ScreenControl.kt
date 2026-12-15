@@ -10,7 +10,6 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import com.controlxia.app.service.XiaAccessibilityService
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import java.util.Locale
@@ -35,7 +34,8 @@ class ScreenControl(private val context: Context) {
     suspend fun read(): String = withContext(Dispatchers.Default) {
         unavailableReason()?.let { return@withContext it }
         val service = XiaAccessibilityService.instance!!
-        delay(300)
+        // Sin acción reciente: si la pantalla está quieta no se espera nada; si algo se mueve, hasta que pare.
+        ScreenSettle.await(READ_SETTLE_MS, acted = false)
         val root = service.rootInActiveWindow
             ?: return@withContext "No pude leer la pantalla (puede estar cargando). Volvé a intentar."
         val found = mutableListOf<Element>()
@@ -103,7 +103,7 @@ class ScreenControl(private val context: Context) {
         unavailableReason()?.let { return@withContext it }
         val element = element(id) ?: return@withContext missing(id)
         if (!click(element.node)) return@withContext "No pude tocar [$id] «${element.label}»."
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         "Toqué «${element.label}».\n" + read()
     }
 
@@ -114,7 +114,7 @@ class ScreenControl(private val context: Context) {
         if (field == null) {
             // Algunas barras de búsqueda se vuelven editables recién al tocarlas.
             click(element.node)
-            delay(800)
+            ScreenSettle.await(TYPE_FOCUS_SETTLE_MS)
             field = XiaAccessibilityService.instance?.rootInActiveWindow
                 ?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
                 ?.takeIf { it.isEditable }
@@ -125,11 +125,13 @@ class ScreenControl(private val context: Context) {
         }
         var submitted = false
         if (submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Los avisos de escribir ya pasaron: la espera de abajo cuenta desde el Enter.
+            ScreenSettle.acted()
             submitted = field.performAction(
                 AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
             )
         }
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         val note = when {
             !submit -> ""
             submitted -> " y lo envié con Enter"
@@ -148,15 +150,17 @@ class ScreenControl(private val context: Context) {
         } else {
             AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
+        ScreenSettle.acted()
         val ok = target?.performAction(action) == true || swipe(service, forward)
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         (if (ok) "Desplacé la pantalla.\n" else "No pude desplazar.\n") + read()
     }
 
     suspend fun back(): String = withContext(Dispatchers.Default) {
         unavailableReason()?.let { return@withContext it }
+        ScreenSettle.acted()
         XiaAccessibilityService.instance!!.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        delay(SETTLE_MS)
+        ScreenSettle.await(SETTLE_MS)
         "Volví atrás.\n" + read()
     }
 
@@ -264,7 +268,10 @@ class ScreenControl(private val context: Context) {
         // tokens por minuto, así que se mantienen compactas.
         const val MAX_CHARS = 2_500
         const val MAX_LABEL = 90
+        /** Tope de la espera después de una acción (antes era una pausa fija de esto). */
         const val SETTLE_MS = 1_200L
+        private const val READ_SETTLE_MS = 300L
+        private const val TYPE_FOCUS_SETTLE_MS = 800L
 
         /** Botones que mandan, compran, pagan o borran algo: piden confirmación. */
         val RISKY = Regex(

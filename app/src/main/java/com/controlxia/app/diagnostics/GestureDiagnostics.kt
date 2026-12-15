@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import com.controlxia.app.BuildConfig
+import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.permissions.A11yHealth
 import com.controlxia.app.permissions.PermissionManager
 import com.controlxia.app.service.HandsWatchService
@@ -39,6 +40,8 @@ object GestureDiagnostics {
             add("Saludar al teléfono: ${on(settings.waveGestures)} · sensor ${WaveGestures.describe(context)}")
             add("Sensor: ${WaveGestures.events} avisos${if (WaveGestures.lastEventAt > 0) ", el último hace ${(now - WaveGestures.lastEventAt) / 1000} s" else ""}")
             add(PowerStats.summary(now))
+            add(SpeedStats.summary())
+            add(ScreenSettle.status())
             add("")
             add("Registro (gestos):")
             AgentLog.recent(150)

@@ -2,7 +2,7 @@
 
 Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
 
-Última actualización: versión **0.19.0** (versionCode 25), octubre de 2026.
+Última actualización: versión **0.20.0** (versionCode 26), diciembre de 2026.
 
 ---
 
@@ -55,13 +55,13 @@ Detalle en `docs/ARCHITECTURE.md`. Paquetes en `app/src/main/java/com/controlxia
 | Paquete | Qué tiene |
 |---|---|
 | `brain/` | Entender y decidir: `TaskPlanner` (varios pasos sin IA), `DirectCommands`, `LocalSkills`, `LlmPlanner`, `MessageEdit` (corregir el mensaje de palabra), `Confirmation` (`PendingAction` con mensaje editable), `PlanRunner`, `CommandProcessor` (orquesta), `ToolRegistry` (herramientas), proveedores de LLM, `LocalNetwork`. |
-| `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
+| `actions/` | Hacer cosas: accesibilidad (`Nodes`, `Gestures`, `ScreenControl`, `AppUi`, `ChatUi`, `WhatsAppUi`), la espera de pantalla (`ScreenSettle` + `SettleDetector` sin Android), `AudioMessage` (M4A), `VideoMessage`, `Screenshots`, `NotesStore`, `PrivateGate`, alarmas, cámara del sistema, llamadas. |
 | `voice/` | Escuchar y hablar: `SpeechGate`, `WakePhraseDetector`, `VoskWakeWordEngine`, `AndroidSpeechToText` (con `ListenOptions`: pistas, "sí" rápido, aviso de listo), `SpeechHints`, `Speaker`, `Feedback`, señas (`HandSigns`, `AirGestures`, `HandMotion`, `FaceSigns`, `HandAnalyzer`), `WaveDetector`, `VoiceId`/`VoicePrint`, ajustes. |
 | `service/` | Segundo plano: `WakeWordService` (escucha y conversación), `HandsWatchService` (cámara de señas y videos), `WaveGestures` (proximidad), `GesturePause` (lo pausado por un gesto, compartido), `XiaAccessibilityService`, `ListeningPolicy`, receptores. |
 | `iot/` | La casa: `HomeCommands`/`HomeLinks` (sin Android), protocolo de teles Android (`Proto`, `AtvMessages`, `SelfSignedCert`, `AndroidTv`, `ClientIdentity`, `TvDiscovery`), compus (`PcProtocol`, `PcAgent`, `WakeOnLan`), `HomeDevices`, `HomeController`. |
 | `permissions/` | `PermissionManager`, `A11yHealth` (control de apps apagado o trabado). |
 | `ui/` | Compose: Inicio, Explorar, Actividad, Ajustes y pantallas internas (Permisos, Asistente y activación, Voz, Cerebro, Casa, prueba de gestos). |
-| `diagnostics/` | `AgentLog`, `GestureDiagnostics` ("Copiar diagnóstico"), `PowerStats` (cuánto trabajaron el reconocedor y la cámara). |
+| `diagnostics/` | `AgentLog`, `GestureDiagnostics` ("Copiar diagnóstico"), `PowerStats` (cuánto trabajaron el reconocedor y la cámara), `SpeedStats`/`SpeedLog` (cuánto tardó cada pedido y cada paso). |
 | `pc/` (raíz del repo) | `ControlXIA-PC.ps1`: programita para Windows (ASCII puro, PowerShell 5.1). |
 
 Camino de un pedido: palabra de activación (Vosk, con compuerta de volumen) → reconocedor de Google (`es-AR`) → `CommandProcessor`: confirmación pendiente / corrección → despedida → **casa** (`HomeController`) → `TaskPlanner` (varios pasos) → comandos directos → habilidades locales → LLM (planificador o, si se activa, agente) → acciones → respuesta por voz y en pantalla.
@@ -110,6 +110,7 @@ Pantalla apagada incluida (sensor "sip3535 ps" que despierta): 👋 prende la pa
 - Voz: "prendé la tele (del living)", "poné Netflix en la tele", "apagá la compu". Ajustes → Casa.
 
 ### 4.7 Salud y diagnóstico
+- **Velocidad (0.20)**: tras tocar, escribir, desplazar o abrir algo, Beto ya no duerme una pausa fija (700–2.500 ms): espera a que la pantalla de la otra app se quede quieta (`ScreenSettle`/`SettleDetector`: 250 ms sin avisos; 400 ms si no avisó nada; nunca más que la pausa de antes). Los avisos de contenido (`TYPE_WINDOW_CONTENT_CHANGED`, cada 60 ms) se prenden con `XiaAccessibilityService.watchContent()` solo 8 s después de cada acción. Si ColorOS no los deja o no llegan (8 acciones seguidas sin avisos), vuelve a las pausas fijas 10 min. `SpeedStats` mide cada pedido y paso: líneas `VELOCIDAD` en el registro y «Velocidad: …» en el diagnóstico.
 - `A11yHealth`: detecta control de apps apagado (ColorOS) o trabado; aviso en Inicio, notificación (id 1004) y guía; con `WRITE_SECURE_SETTINGS` por adb se reprende solo.
 - "Copiar diagnóstico" (Ajustes → Asistente y activación): estado de servicios, cámara, sensor, consumo (`PowerStats`: % del tiempo que trabajó el reconocedor, con ruido de fondo, minutos de cámara y cuadros) y registro de MANOS/SALUDOS/GESTO/ACCESIBILIDAD y ESCUCHA (ruido de fondo).
 
@@ -125,7 +126,8 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 
 ## 6. Pendiente / ideas
 
-- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0 (velocidad medida, lienzo en pantalla, modo en vivo, modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil) + una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Próximo: «Beto en vivo»** (lo mejor de Skydive de OpenAI en el teléfono): plan completo en [`docs/PLAN_EN_VIVO.md`](PLAN_EN_VIVO.md), 6 fases de 0.20.0 a 0.25.0. **Fase 1 hecha en 0.20.0** (esperas por avisos de pantalla + velocidad en el diagnóstico). Sigue la **fase 2: el lienzo** (0.21.0), y después modo en vivo, modo enseñar, recetas aprendidas mirando, OCR/visión y agente más ágil, más una prueba opcional en tiempo real. Lo implementa Claude Sonnet, una fase por versión.
+- **Probar 0.20.0 en el OPPO**: en "Copiar diagnóstico" mirar «Espera de pantalla: …» (si dice «pausas fijas», ColorOS no deja mandar avisos de contenido y la espera vuelve a ser la de antes) y «Velocidad: …»; correr el banco de pruebas de `PLAN_EN_VIVO.md` §10 (la columna «antes» pide la 0.19.0 con cronómetro).
 - Ver en un diagnóstico real de la 0.19: si la cámara frontal del OPPO acepta < 15 fps (línea "cámara prendida a N cuadros/s, en reposo M"), cuánto trabaja el reconocedor con la tele, y si ✋↑ se dispara solo en el bolsillo.
 - Ideas de batería no hechas: horario nocturno sin escuchar (opcional), girar el teléfono boca abajo para pausar/posponer (acelerómetro solo mientras suena algo).
 - Probar en el teléfono: vinculación de teles, script de Windows (no se pudo correr), gesto del video, nuevas señas con el dedo.
@@ -148,3 +150,4 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 | 0.17.0 / 0.17.1 | Casa: teles Android y PCs Windows; señas que no se activan solas |
 | 0.18.0 | ☝️/👇 para reels, ✊ pausa, sin palma |
 | 0.19.0 | Batería (compuerta con tele/música, cámara en reposo profundo, consumo en el diagnóstico); bloqueado: ✋↑ tapar y soltar para la música, ✊ que sigue lo pausado, pantalla que dura entre señas, espera al desbloqueo facial |
+| 0.20.0 | «Beto en vivo» fase 1: esperas por avisos de la pantalla en vez de pausas fijas, velocidad medida por pedido y paso en el diagnóstico, banco de pruebas de velocidad |

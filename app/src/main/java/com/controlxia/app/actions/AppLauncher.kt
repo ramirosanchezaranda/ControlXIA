@@ -71,6 +71,7 @@ class AppLauncher(private val context: Context) {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (fresh) launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         return try {
+            ScreenSettle.acted()
             context.startActivity(launch)
             "Abriendo $label"
         } catch (e: Exception) {

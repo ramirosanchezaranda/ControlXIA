@@ -3,7 +3,6 @@ package com.controlxia.app.actions
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
-import kotlinx.coroutines.delay
 
 /**
  * Lo básico para manejar otras apps por accesibilidad, en un solo lugar:
@@ -38,6 +37,7 @@ object Nodes {
 
     /** Toca el elemento (o el primer padre tocable); si no se puede, con un toque "con el dedo". */
     fun click(service: AccessibilityService, node: AccessibilityNodeInfo): Boolean {
+        ScreenSettle.acted()
         var target: AccessibilityNodeInfo? = node
         while (target != null && !target.isClickable) target = target.parent
         if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
@@ -46,6 +46,7 @@ object Nodes {
 
     /** Reemplaza el texto del campo. true si la app lo aceptó. */
     fun setText(field: AccessibilityNodeInfo, text: String): Boolean {
+        ScreenSettle.acted()
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -55,7 +56,9 @@ object Nodes {
 
     /**
      * Espera hasta [timeoutMs] a que [find] encuentre algo en la ventana activa
-     * (si [pkg] no es null, solo cuando esa app está en pantalla).
+     * (si [pkg] no es null, solo cuando esa app está en pantalla). Entre una
+     * revisión y otra espera hasta [pollMs], o menos si la pantalla avisa que
+     * cambió ([ScreenSettle.pause]).
      */
     suspend fun waitFor(
         service: AccessibilityService,
@@ -66,9 +69,10 @@ object Nodes {
     ): AccessibilityNodeInfo? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
+            val checkedAt = ScreenSettle.clock()
             val root = service.rootInActiveWindow
             if (root != null && (pkg == null || root.packageName?.toString() == pkg)) find(root)?.let { return it }
-            delay(pollMs)
+            ScreenSettle.pause(pollMs, checkedAt)
         }
         return null
     }

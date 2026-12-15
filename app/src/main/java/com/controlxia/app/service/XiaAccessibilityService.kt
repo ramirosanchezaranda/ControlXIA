@@ -4,10 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import com.controlxia.app.actions.ScreenNumbers
+import com.controlxia.app.actions.ScreenSettle
 import com.controlxia.app.diagnostics.AgentLog
 import com.controlxia.app.permissions.A11yHealth
 
@@ -26,9 +29,26 @@ class XiaAccessibilityService : AccessibilityService() {
     /** Ventanas que no son "la app de adelante": el teclado, la barra del sistema, la burbuja propia. */
     private var notApps: Set<String> = emptySet()
 
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** Si los avisos de "cambió el contenido" están prendidos ahora (ver [watchContent]). */
+    @Volatile
+    private var contentOn = false
+
+    /** La configuración del servicio antes de prender los avisos de contenido, para devolverla. */
+    private var baseTimeoutMs = 200L
+
+    /** Si el sistema no dejó prenderlos, no se vuelve a intentar antes de este momento (elapsedRealtime). */
+    private var contentRetryAt = 0L
+
+    private val contentOff = Runnable { setContent(false) }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        // Al conectar, el sistema aplica la configuración del XML: los avisos de contenido arrancan apagados.
+        handler.removeCallbacks(contentOff)
+        contentOn = false
         val keyboards = runCatching {
             getSystemService(InputMethodManager::class.java)?.enabledInputMethodList.orEmpty().map { it.packageName }
         }.getOrDefault(emptyList())
@@ -55,6 +75,8 @@ class XiaAccessibilityService : AccessibilityService() {
                 }
             }
             if (event.packageName == packageName) return
+            // La espera de pantalla (ScreenSettle) se entera de que algo cambió en otra app.
+            ScreenSettle.onEvent()
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
                 ScreenNumbers.onScreenChanged()
             }
@@ -65,13 +87,53 @@ class XiaAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         runCatching { ScreenNumbers.hide() }
+        handler.removeCallbacks(contentOff)
         disconnected()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(contentOff)
         disconnected()
         super.onDestroy()
+    }
+
+    /**
+     * Prende (o mantiene prendidos) los avisos de "cambió el contenido de la
+     * ventana" y los pide más seguido (cada ~60 ms en vez de 200), por unos
+     * segundos desde la última acción: es lo que usa [ScreenSettle] para saber
+     * cuándo la pantalla se quedó quieta. Siempre prendidos gastarían batería
+     * (las apps cambian su contenido todo el tiempo), por eso se apagan solos.
+     * false si el sistema no deja cambiar la configuración: se esperan pausas fijas.
+     */
+    @Synchronized
+    fun watchContent(): Boolean {
+        handler.removeCallbacks(contentOff)
+        handler.postDelayed(contentOff, CONTENT_WATCH_MS)
+        if (!contentOn && android.os.SystemClock.elapsedRealtime() >= contentRetryAt) setContent(true)
+        return contentOn
+    }
+
+    @Synchronized
+    private fun setContent(on: Boolean) {
+        if (on == contentOn) return
+        runCatching {
+            val info = serviceInfo ?: error("sin configuración")
+            if (on) {
+                baseTimeoutMs = info.notificationTimeout
+                info.eventTypes = info.eventTypes or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                info.notificationTimeout = WATCH_TIMEOUT_MS
+            } else {
+                info.eventTypes = info.eventTypes and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED.inv()
+                info.notificationTimeout = baseTimeoutMs
+            }
+            serviceInfo = info
+            contentOn = on
+        }.onFailure {
+            contentOn = false
+            if (on) contentRetryAt = android.os.SystemClock.elapsedRealtime() + RETRY_MS
+            AgentLog.add("ACCESIBILIDAD no pude ${if (on) "prender" else "apagar"} los avisos de contenido: ${it.message}")
+        }
     }
 
     /**
@@ -132,6 +194,15 @@ class XiaAccessibilityService : AccessibilityService() {
         fun userTouchedWithin(ms: Long): Boolean = android.os.SystemClock.elapsedRealtime() - lastTouchAt < ms
 
         private const val OWN_GESTURE_MS = 1_500L
+
+        /** Cuánto quedan prendidos los avisos de contenido desde la última acción. */
+        private const val CONTENT_WATCH_MS = 8_000L
+
+        /** Cada cuánto llegan esos avisos mientras están prendidos (el valor normal es 200 ms). */
+        private const val WATCH_TIMEOUT_MS = 60L
+
+        /** Después de un fallo al prenderlos, se espera esto antes de intentar de nuevo. */
+        private const val RETRY_MS = 60_000L
 
         /** Quiénes quieren saber cuando cambia la app de adelante. */
         val foregroundListeners = java.util.concurrent.CopyOnWriteArraySet<(String) -> Unit>()
