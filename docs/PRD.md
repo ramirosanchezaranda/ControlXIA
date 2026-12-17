@@ -2,7 +2,7 @@
 
 Documento vivo: qué es la app, qué hace hoy, por qué se decidió cada cosa, cómo se compila y entrega, y qué falta. Sirve para retomar el trabajo sin perder contexto (por ejemplo, después de que se resuma una conversación larga). **Actualizarlo en cada versión.**
 
-Última actualización: versión **0.22.0** (versionCode 28), diciembre de 2026.
+Última actualización: versión **0.22.1** (versionCode 29), diciembre de 2026.
 
 ---
 
@@ -166,3 +166,4 @@ Investigado (oct 2026): el micrófono siempre abierto en Android de terceros no 
 | 0.20.0 | «Beto en vivo» fase 1: esperas por avisos de la pantalla en vez de pausas fijas, velocidad medida por pedido y paso en el diagnóstico, banco de pruebas de velocidad |
 | 0.21.0 | «Beto en vivo» fase 2, el lienzo: dedo fantasma (mouse con nombre) antes de cada toque, lista de pasos, subtítulos, ajustes «En pantalla»; «podés controlar mi pantalla» ya no dice que no está soportado |
 | 0.22.0 | «Beto en vivo» fase 3, modo en vivo: comandos cortos sin nombre al instante (Vosk con gramática), pausar/seguir/corregir un pedido, tu toque lo pausa, empezar mientras hablás, frenar con el volumen ×2 (opcional) |
+| 0.22.1 | Pruebas: calculadora (números hablados «treinta y cinco», «sesenta»… ahora entendidos), TaskCheck, WakePhraseResolver, memoria con reloj inyectable |

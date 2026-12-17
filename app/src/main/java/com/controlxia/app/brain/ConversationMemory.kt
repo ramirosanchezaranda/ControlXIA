@@ -13,6 +13,7 @@ package com.controlxia.app.brain
 class ConversationMemory(
     private val maxExchanges: Int = 6,
     private val ttlMs: Long = 10 * 60 * 1000L,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
     private val turns = ArrayDeque<ChatMessage>()
@@ -27,7 +28,7 @@ class ConversationMemory(
             turns.removeFirst()
             turns.removeFirst()
         }
-        lastAt = System.currentTimeMillis()
+        lastAt = clock()
     }
 
     @Synchronized
@@ -40,6 +41,6 @@ class ConversationMemory(
     fun clear() = turns.clear()
 
     private fun expireIfStale() {
-        if (turns.isNotEmpty() && System.currentTimeMillis() - lastAt > ttlMs) turns.clear()
+        if (turns.isNotEmpty() && clock() - lastAt > ttlMs) turns.clear()
     }
 }
